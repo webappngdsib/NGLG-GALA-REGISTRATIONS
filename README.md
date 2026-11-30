@@ -80,3 +80,18 @@ node server.mjs export may2027 > may2027.csv
 
 Μετά τη δοκιμή παραγωγής, ενεργοποιήστε τις υποβολές με
 `REGISTRATIONS_OPEN=true` στο `wrangler.jsonc` και δημοσιεύστε τη ρύθμιση.
+
+### Registration admin
+
+The Worker serves a private Greek-language registration editor at
+`/admin/registrations`. It uses the same D1 records as the Excel export.
+Set a separate, randomly generated admin key of at least 32 characters in
+Cloudflare Workers & Pages under **Settings → Variables and Secrets** as the
+secret `REGISTRATION_ADMIN_KEY`. Store it in your password manager. The Excel
+export key does not grant editing access.
+
+To deploy from the repository with the correct Cloudflare account selected,
+run `npm ci` and `npx wrangler deploy`. No database migration is required.
+Open `/admin/registrations`, sign in, choose a registration, and save the
+correction. Sessions expire after one hour. Saving a correction does not send
+a new confirmation email.
