@@ -10,6 +10,7 @@ import { gmailConfigured, sendGmail } from './gmail.mjs';
 const COOKIE = '__Host-nglg_admin';
 const SESSION_SECONDS = 8 * 60 * 60;
 const ASSEMBLIES = ['dec2026', 'may2027'];
+const TRACKED_FIELDS = ['assembly', 'name', 'surname', 'salutation', 'statusType', 'office', 'province', 'lodge', 'partner', 'mobile', 'email'];
 const encoder = new TextEncoder();
 
 const securityHeaders = {
@@ -199,7 +200,23 @@ async function api(request, env, path) {
     }
     let previous = {};
     try { previous = JSON.parse(existing.payload); } catch { /* replaced below */ }
-    const payload = { ...data, ...(previous.source ? { source: previous.source } : {}), updatedAt: new Date().toISOString() };
+    // Keep the value each field had before its first admin change, so the
+    // page can mark fields that differ from what was originally registered.
+    const original = { ...(previous.original || {}) };
+    for (const field of TRACKED_FIELDS) {
+      if (!Object.hasOwn(original, field) && String(previous[field] ?? '') !== String(data[field] ?? '')) {
+        original[field] = previous[field] ?? '';
+      }
+    }
+    for (const field of Object.keys(original)) {
+      if (!TRACKED_FIELDS.includes(field) || String(original[field] ?? '') === String(data[field] ?? '')) delete original[field];
+    }
+    const payload = {
+      ...data,
+      ...(previous.source ? { source: previous.source } : {}),
+      ...(Object.keys(original).length ? { original } : {}),
+      updatedAt: new Date().toISOString()
+    };
     try {
       await env.DB.prepare('UPDATE registrations SET assembly = ?, mobile = ?, payload = ? WHERE id = ?')
         .bind(data.assembly, data.mobile, JSON.stringify(payload), id).run();
@@ -310,7 +327,7 @@ main{padding:1rem;max-width:110rem;margin:0 auto}
 .toolbar{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;margin-bottom:.8rem}
 .tabs{display:flex;gap:.3rem}.tab{background:#fff;border:1px solid var(--line);color:var(--ink)}
 .tab[aria-selected=true]{background:var(--brand);color:#fff;border-color:var(--brand)}
-input[type=search]{flex:1 1 16rem;font:inherit;padding:.45rem .7rem;border:1px solid var(--line);border-radius:.35rem;min-width:0}
+input[type=search]{font:inherit;padding:.55rem .8rem;font-size:1rem;border:1px solid var(--line);border-radius:.35rem;min-width:0}
 .stats{display:flex;flex-wrap:wrap;gap:.6rem;margin-bottom:.8rem}
 .stat{background:var(--card);border:1px solid var(--line);border-radius:.5rem;padding:.5rem .9rem;min-width:8rem}
 .stat b{display:block;font-size:1.4rem}.stat span{color:var(--muted);font-size:.85rem}
@@ -322,6 +339,16 @@ th{background:#f7f9fc;position:sticky;top:0;font-size:.85rem;color:var(--muted);
 tr:hover td{background:#fafcff}td.num{text-align:right}td.actions{white-space:nowrap}
 td.actions button{padding:.25rem .55rem;font-size:.85rem}
 .tag{font-size:.72rem;background:#efe4c6;color:#6b5114;border-radius:.25rem;padding:0 .3rem;margin-left:.3rem}
+mark{background:#ffe27a;color:inherit;border-radius:.15rem;padding:0 .05rem}
+.changed{color:#c40000!important;font-weight:700!important}
+.field.changed input,.field.changed select{color:#c40000;font-weight:700;border-color:#c40000}
+.was{color:#c40000;font-size:.75rem;font-weight:400}
+.search-box{flex:1 1 18rem;display:flex;flex-direction:column;gap:.2rem;min-width:0}
+.search-box input{width:100%}
+.hint{color:var(--muted);font-size:.8rem}
+.legend{color:var(--muted);font-size:.85rem;align-self:center}
+.legend b{color:#c40000}
+tr.only td{background:#fffbea}
 .empty{padding:2rem;text-align:center;color:var(--muted)}
 dialog{border:0;border-radius:.6rem;padding:0;width:min(40rem,calc(100vw - 1.5rem));max-height:calc(100vh - 2rem);box-shadow:0 10px 40px #0005}
 dialog::backdrop{background:#0b1d3555}
@@ -346,7 +373,9 @@ dialog h2{grid-column:1/-1;margin:0 0 .3rem;font-size:1.15rem}
 <form method="post" action="/admin/logout"><button class="ghost">Αποσύνδεση</button></form></header>
 <main>
 <div class="toolbar"><div class="tabs" role="tablist" id="tabs"></div>
-<input type="search" id="search" placeholder="Αναζήτηση: όνομα, κινητό, στοά, email…" aria-label="Αναζήτηση">
+<div class="search-box"><input type="search" id="search" autocomplete="off" autofocus
+placeholder="Βρες Αδελφό: επώνυμο, όνομα ή κινητό (π.χ. «παπαδ γιωρ», «papadopoulos», «6944»)" aria-label="Αναζήτηση" aria-describedby="hint">
+<span class="hint" id="hint">Χωρίς τόνους, με ελληνικά ή greeklish, με οποιαδήποτε σειρά. Enter = επεξεργασία όταν βρεθεί ένας · Esc = καθάρισμα</span></div>
 <span class="live" id="live">Φόρτωση…</span></div>
 <div class="stats" id="stats"></div>
 <div class="wrap"><table><thead><tr id="head"></tr></thead><tbody id="rows"></tbody></table><div class="empty" id="empty" hidden>Δεν υπάρχουν εγγραφές.</div></div>
@@ -380,7 +409,7 @@ const COLUMNS = [
 const $ = id => document.getElementById(id);
 const form = $('form');
 const F = form.elements;
-const state = { rows: [], tab: 'dec2026', search: '', sort: 'created', dir: -1, editing: null, emailReady: true, loading: false };
+const state = { rows: [], tab: 'dec2026', search: [], shown: [], sort: 'created', dir: -1, editing: null, emailReady: true, loading: false };
 const api = (path, options = {}) => fetch('/admin/api/registrations' + path, {
   ...options, cache: 'no-store', credentials: 'same-origin',
   headers: { 'X-NGLG-Admin': '1', ...(options.body ? { 'Content-Type': 'application/json' } : {}) }
@@ -392,6 +421,145 @@ const api = (path, options = {}) => fetch('/admin/api/registrations' + path, {
 });
 const lodgeLabel = item => item.lodge === 'ΦΟΙΝΙΞ ΚΕΡΚΥΡΑΣ' ? 'ΦΟΙΝΙΞ ΚΕΡΚΥΡΑΣ έτος Ιδρ. 1818'
   : item.lodge + (item.number !== '' && item.number != null ? ' υπ’ αριθμ. ' + item.number : '');
+// Smart search: ignores accents, case and word order, accepts Greeklish
+// (e.g. "dimitris", "papadopoulos") and forgives common spelling slips
+// between letters that sound the same (η/ι/υ/ει/οι, ο/ω, ε/αι, double letters).
+const SOUND = {
+  'α':'a','β':'v','γ':'g','δ':'d','ε':'e','ζ':'z','η':'i','θ':'8','ι':'i','κ':'k','λ':'l','μ':'m','ν':'n',
+  'ξ':'x','ο':'o','π':'p','ρ':'r','σ':'s','ς':'s','τ':'t','υ':'i','φ':'f','χ':'x','ψ':'ps','ω':'o',
+  'a':'a','b':'b','c':'k','d':'d','e':'e','f':'f','g':'g','h':'i','i':'i','j':'g','k':'k','l':'l','m':'m','n':'n',
+  'o':'o','p':'p','q':'k','r':'r','s':'s','t':'t','u':'i','v':'v','w':'o','x':'x','y':'i','z':'z'
+};
+const PAIRS = {
+  'ου':'u','ει':'i','οι':'i','αι':'e','ευ':'ev','αυ':'av','γγ':'g','γκ':'g','μπ':'b','ντ':'d','τσ':'ts','τζ':'tz',
+  'ou':'u','ei':'i','oi':'i','ai':'e','ev':'ev','av':'av','th':'8','ch':'x','ph':'f','ks':'x','mp':'b','nt':'d','ts':'ts','tz':'tz','gk':'g','gg':'g'
+};
+const VOWELS = 'aeiou';
+function bare(text) {
+  return String(text ?? '').normalize('NFD').replace(/[^0-9A-Za-zΑ-Ωα-ως̀-ͯ]/g, ' ')
+    .replace(/[̀-ͯ]/g, '').toLocaleLowerCase('el');
+}
+// Returns the phonetic key of a text plus, for every key letter, the span of
+// original characters it came from, so matches can be highlighted.
+function skeleton(text) {
+  const source = String(text ?? '');
+  const plain = [];
+  const origin = [];
+  // Strip accents one original character at a time to keep positions.
+  for (let i = 0; i < source.length; i++) {
+    const letter = bare(source[i]);
+    for (const ch of letter) { plain.push(ch); origin.push(i); }
+  }
+  let key = '';
+  const from = [];
+  const to = [];
+  for (let i = 0; i < plain.length;) {
+    let sound = PAIRS[plain[i] + (plain[i + 1] || '')];
+    let width = 2;
+    if (!sound) { sound = SOUND[plain[i]] ?? (/[0-9]/.test(plain[i]) ? plain[i] : ''); width = 1; }
+    for (const ch of sound) {
+      const last = key[key.length - 1];
+      if (last === ch && !VOWELS.includes(ch) && !/[0-9]/.test(ch)) { to[to.length - 1] = origin[i + width - 1] + 1; continue; }
+      key += ch; from.push(origin[i]); to.push(origin[i + width - 1] + 1);
+    }
+    if (!sound && plain[i] === ' ') { /* word gap: nothing to add */ }
+    i += width;
+  }
+  return { key, from, to };
+}
+// Best approximate occurrence of pattern inside text (edit distance with a
+// free start), or null when it needs more than maxErrors changes.
+function fuzzyFind(text, pattern, maxErrors) {
+  const m = pattern.length;
+  let previous = Array.from({ length: m + 1 }, (_, i) => i);
+  let previousStart = new Array(m + 1).fill(0);
+  let best = null;
+  for (let j = 1; j <= text.length; j++) {
+    const current = [0];
+    const currentStart = [j];
+    for (let i = 1; i <= m; i++) {
+      const substitute = previous[i - 1] + (pattern[i - 1] === text[j - 1] ? 0 : 1);
+      const skipText = previous[i] + 1;
+      const skipPattern = current[i - 1] + 1;
+      const value = Math.min(substitute, skipText, skipPattern);
+      current.push(value);
+      currentStart.push(value === substitute ? (i === 1 ? j - 1 : previousStart[i - 1]) : value === skipText ? previousStart[i] : currentStart[i - 1]);
+    }
+    if (current[m] <= maxErrors && (!best || current[m] < best.distance)) best = { distance: current[m], start: currentStart[m], end: j };
+    previous = current;
+    previousStart = currentStart;
+  }
+  return best;
+}
+const SEARCH_FIELDS = ['surname', 'name', 'mobile', 'lodge', 'email', 'office', 'province'];
+function prepareSearch(row) {
+  if (row._search) return row._search;
+  const fields = {};
+  for (const field of SEARCH_FIELDS) fields[field] = skeleton(row[field]);
+  fields.mobile = { key: String(row.mobile || ''), from: [...String(row.mobile || '')].map((_, i) => i), to: [...String(row.mobile || '')].map((_, i) => i + 1) };
+  return (row._search = fields);
+}
+// Every word typed must match somewhere. Returns a score (higher = better)
+// and the character ranges to highlight, or null when the row does not match.
+function matchRow(row, tokens) {
+  const fields = prepareSearch(row);
+  const marks = {};
+  let score = 0;
+  for (const token of tokens) {
+    let best = null;
+    for (const [index, field] of SEARCH_FIELDS.entries()) {
+      const text = fields[field];
+      const position = text.key.indexOf(token);
+      if (position < 0) continue;
+      const atStart = position === 0 ? 4 : 0;
+      const fieldWeight = field === 'surname' || field === 'name' ? 6 : field === 'mobile' ? 5 : 1;
+      const value = fieldWeight + atStart - index * 0.1;
+      if (!best || value > best.value) best = { field, position, value };
+    }
+    if (!best && token.length >= 6 && !/^[0-9]+$/.test(token)) {
+      // No exact hit: allow one or two different letters (Δημήτρης ~ Δημήτριος,
+      // Γιώργος ~ Γεώργιος, typing slips), ranked below exact matches.
+      const allowed = token.length >= 8 ? 2 : 1;
+      for (const [index, field] of SEARCH_FIELDS.entries()) {
+        if (!['surname', 'name', 'lodge'].includes(field)) continue;
+        const found = fuzzyFind(fields[field].key, token, allowed);
+        if (!found) continue;
+        const fieldWeight = field === 'surname' || field === 'name' ? 6 : 1;
+        const value = fieldWeight - 2 * found.distance - index * 0.1;
+        if (!best || value > best.value) best = { field, position: found.start, length: found.end - found.start, value };
+      }
+    }
+    if (!best) return null;
+    score += best.value;
+    const text = fields[best.field];
+    const length = best.length ?? token.length;
+    if (length > 0) (marks[best.field] ||= []).push([text.from[best.position], text.to[best.position + length - 1]]);
+  }
+  return { score, marks };
+}
+function searchTokens(query) {
+  return bare(query).split(/\\s+/).filter(Boolean).map(word => /^[0-9]+$/.test(word) ? word : skeleton(word).key).filter(Boolean);
+}
+// Builds text with <mark> around matched parts (DOM only, no HTML strings).
+function highlighted(text, ranges) {
+  const value = String(text ?? '');
+  const fragment = document.createDocumentFragment();
+  if (!ranges?.length) { fragment.append(value); return fragment; }
+  const merged = ranges.slice().sort((a, b) => a[0] - b[0]).reduce((list, range) => {
+    const last = list[list.length - 1];
+    if (last && range[0] <= last[1]) last[1] = Math.max(last[1], range[1]); else list.push(range.slice());
+    return list;
+  }, []);
+  let at = 0;
+  for (const [start, end] of merged) {
+    if (start > at) fragment.append(value.slice(at, start));
+    fragment.append(Object.assign(document.createElement('mark'), { textContent: value.slice(start, end) }));
+    at = end;
+  }
+  if (at < value.length) fragment.append(value.slice(at));
+  return fragment;
+}
+
 const fold = value => String(value ?? '').toLocaleLowerCase('el').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '');
 const dateFormat = new Intl.DateTimeFormat('el-GR', { timeZone: 'Europe/Athens', dateStyle: 'short', timeStyle: 'short' });
 const formatDate = value => { const date = new Date(value); return isNaN(date) ? String(value || '') : dateFormat.format(date); };
@@ -449,12 +617,26 @@ function openForm(row) {
   updateOffices(data.office);
   fillSelect(F.province, CONFIG.provinces, data.province, '-- Επιλέξτε Επαρχία --');
   updateLodges(data.lodge);
+  for (const label of form.querySelectorAll('.field')) {
+    label.classList.remove('changed');
+    label.querySelector('.was')?.remove();
+  }
+  for (const [key, before] of Object.entries(row?.original || {})) {
+    const label = F[key]?.closest('.field');
+    if (!label) continue;
+    label.classList.add('changed');
+    const was = document.createElement('span');
+    was.className = 'was';
+    was.textContent = 'Αρχικά: ' + (key === 'assembly' ? TITLES[before] || before : before === '' ? '(κενό)' : before);
+    label.append(was);
+  }
   F.sendEmail.checked = state.emailReady;
   F.sendEmail.disabled = !state.emailReady;
   $('send-label').textContent = !state.emailReady ? 'Το Gmail δεν έχει ρυθμιστεί, δεν θα σταλεί email'
     : row ? 'Αποστολή email ενημέρωσης με τα νέα στοιχεία στον Αδελφό' : 'Αποστολή email επιβεβαίωσης στον Αδελφό';
   $('dialog').showModal();
   F.name.focus();
+  F.name.select();
 }
 
 form.addEventListener('submit', async event => {
@@ -477,6 +659,8 @@ form.addEventListener('submit', async event => {
     else toast(action + (sendEmail ? ' Στάλθηκε email στο ' + data.email + '.' : ''));
     state.tab = data.assembly;
     await load();
+    $('search').focus();
+    $('search').select();
   } catch (error) {
     $('form-error').textContent = error.message;
   } finally {
@@ -486,7 +670,22 @@ form.addEventListener('submit', async event => {
 $('cancel').addEventListener('click', () => $('dialog').close());
 $('add').addEventListener('click', () => openForm(null));
 $('refresh').addEventListener('click', () => load(true));
-$('search').addEventListener('input', event => { state.search = fold(event.target.value.trim()); render(); });
+$('search').addEventListener('input', event => {
+  state.search = searchTokens(event.target.value);
+  // Jump to the assembly that has results if the current one has none.
+  if (state.search.length && !state.rows.some(row => row.assembly === state.tab && matchRow(row, state.search))) {
+    const other = CONFIG.assemblies.find(key => state.rows.some(row => row.assembly === key && matchRow(row, state.search)));
+    if (other) state.tab = other;
+  }
+  render();
+});
+$('search').addEventListener('keydown', event => {
+  if (event.key === 'Escape') { event.target.value = ''; state.search = []; render(); }
+  if (event.key === 'Enter' && state.shown.length === 1) { event.preventDefault(); openForm(state.shown[0]); }
+});
+document.addEventListener('keydown', event => {
+  if (event.key === '/' && !$('dialog').open && document.activeElement !== $('search')) { event.preventDefault(); $('search').focus(); }
+});
 
 async function remove(row) {
   if (!confirm('Διαγραφή της εγγραφής του ' + row.name + ' ' + row.surname + ' (' + row.mobile + ');\\nΔεν αναιρείται.')) return;
@@ -510,45 +709,76 @@ function render() {
     const button = document.createElement('button');
     button.className = 'tab'; button.type = 'button'; button.setAttribute('role', 'tab');
     button.setAttribute('aria-selected', String(key === state.tab));
-    button.textContent = TITLES[key] + ' (' + state.rows.filter(row => row.assembly === key).length + ')';
+    const total = state.rows.filter(row => row.assembly === key);
+    const found = state.search.length ? total.filter(row => matchRow(row, state.search)).length : null;
+    button.textContent = TITLES[key] + ' (' + (found === null ? total.length : found + ' από ' + total.length) + ')';
     button.addEventListener('click', () => { state.tab = key; render(); });
     return button;
   }));
 
   const inTab = state.rows.filter(row => row.assembly === state.tab);
   const partners = inTab.reduce((sum, row) => sum + (Number(row.partner) || 0), 0);
-  const stats = [[inTab.length, 'Εγγραφές'], [partners, 'Συνοδοί'], [inTab.length + partners, 'Σύνολο ατόμων']];
+  const changedCount = inTab.filter(row => row.original && Object.keys(row.original).length).length;
+  const stats = [[inTab.length, 'Εγγραφές'], [partners, 'Συνοδοί'], [inTab.length + partners, 'Σύνολο ατόμων'], [changedCount, 'Με διορθώσεις']];
   $('stats').replaceChildren(...stats.map(([value, label]) => {
     const box = document.createElement('div'); box.className = 'stat';
     const strong = document.createElement('b'); strong.textContent = value;
     const span = document.createElement('span'); span.textContent = label;
     box.append(strong, span); return box;
-  }));
+  }), Object.assign(document.createElement('span'), { className: 'legend', innerHTML: '<b>Κόκκινα έντονα</b> = στοιχεία που διορθώθηκαν (δείτε την αρχική τιμή περνώντας το ποντίκι)' }));
 
   $('head').replaceChildren(...COLUMNS.map(([key, label]) => {
     const th = document.createElement('th');
     th.textContent = label + (state.sort === key ? (state.dir > 0 ? ' ▲' : ' ▼') : '');
-    th.addEventListener('click', () => { state.dir = state.sort === key ? -state.dir : 1; state.sort = key; render(); });
+    th.addEventListener('click', () => { state.dir = state.sort === key ? -state.dir : 1; state.sort = key; state.userSorted = true; render(); });
     return th;
   }), Object.assign(document.createElement('th'), { textContent: '' }));
 
-  const visible = inTab.filter(row => !state.search ||
-    fold([row.name, row.surname, row.mobile, row.email, row.lodge, row.province, row.office].join(' ')).includes(state.search));
+  const results = new Map();
+  for (const row of inTab) {
+    const result = state.search.length ? matchRow(row, state.search) : { score: 0, marks: {} };
+    if (result) results.set(row, result);
+  }
+  const visible = [...results.keys()];
   const key = state.sort;
   visible.sort((a, b) => {
+    if (state.search.length && !state.userSorted) {
+      const difference = results.get(b).score - results.get(a).score;
+      if (difference) return difference;
+      return fold(a.surname + ' ' + a.name) < fold(b.surname + ' ' + b.name) ? -1 : 1;
+    }
     const x = key === 'partner' ? Number(a[key]) || 0 : key === 'surname' ? fold(a.surname + ' ' + a.name) : fold(a[key]);
     const y = key === 'partner' ? Number(b[key]) || 0 : key === 'surname' ? fold(b.surname + ' ' + b.name) : fold(b[key]);
     return (x < y ? -1 : x > y ? 1 : a.id - b.id) * state.dir;
   });
 
+  state.shown = visible;
   $('rows').replaceChildren(...visible.map(row => {
     const tr = document.createElement('tr');
-    const name = cell(row.name + ' ' + row.surname);
+    if (visible.length === 1 && state.search.length) tr.className = 'only';
+    const marks = results.get(row).marks;
+    const original = row.original || {};
+    // A cell (or part of it) turns red and bold when that field was corrected.
+    const part = (field, text, extraFields = []) => {
+      const span = document.createElement('span');
+      span.append(highlighted(text ?? row[field], marks[field]));
+      const changed = [field, ...extraFields].filter(name => Object.hasOwn(original, name));
+      if (changed.length) {
+        span.className = 'changed';
+        span.title = 'Αρχικά: ' + changed.map(name => name === 'assembly' ? TITLES[original[name]] || original[name] : original[name] === '' ? '(κενό)' : original[name]).join(' - ');
+      }
+      return span;
+    };
+    const td = (...children) => { const element = document.createElement('td'); element.append(...children); return element; };
+    const name = td(part('name'), ' ', part('surname'));
     if (row.source === 'admin') name.append(Object.assign(document.createElement('span'), { className: 'tag', textContent: 'χειροκίνητη' }));
     if (row.updatedAt) name.append(Object.assign(document.createElement('span'), { className: 'tag', textContent: 'τροποποιήθηκε', title: formatDate(row.updatedAt) }));
-    tr.append(cell(formatDate(row.created)), name, cell(row.salutation),
-      cell([row.statusType, row.office].filter(Boolean).join(' - ')), cell(row.province), cell(row.lodge),
-      cell(row.partner ?? 0, 'num'), cell(row.mobile), cell(row.email));
+    if (Object.hasOwn(original, 'assembly')) name.append(Object.assign(document.createElement('span'), { className: 'tag changed', textContent: 'άλλαξε Συνέλευση', title: 'Αρχικά: ' + (TITLES[original.assembly] || original.assembly) }));
+    const partners = td(part('partner', String(row.partner ?? 0)));
+    partners.className = 'num';
+    tr.append(cell(formatDate(row.created)), name, td(part('salutation')),
+      td(part('office', [row.statusType, row.office].filter(Boolean).join(' - '), ['statusType'])), td(part('province')), td(part('lodge')),
+      partners, td(part('mobile')), td(part('email')));
     const actions = cell('', 'actions');
     const edit = Object.assign(document.createElement('button'), { className: 'outline', type: 'button', textContent: 'Επεξεργασία' });
     edit.addEventListener('click', () => openForm(row));
@@ -559,6 +789,10 @@ function render() {
     return tr;
   }));
   $('empty').hidden = visible.length > 0;
+  $('empty').textContent = state.search.length ? 'Δεν βρέθηκε κανείς. Δοκιμάστε μόνο τα πρώτα γράμματα του επωνύμου.' : 'Δεν υπάρχουν εγγραφές.';
+  $('hint').textContent = state.search.length
+    ? (visible.length === 1 ? 'Βρέθηκε 1. Πατήστε Enter για επεξεργασία.' : 'Βρέθηκαν ' + visible.length + '.') + ' Esc = καθάρισμα'
+    : 'Χωρίς τόνους, με ελληνικά ή greeklish, με οποιαδήποτε σειρά. Enter = επεξεργασία όταν βρεθεί ένας · Esc = καθάρισμα';
 }
 
 async function load(manual = false) {
