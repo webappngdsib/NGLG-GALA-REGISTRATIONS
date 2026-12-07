@@ -1,21 +1,8 @@
-import catalog from './public/catalog.json' with { type: 'json' };
-import { sanitizeForm_, validateForm_, normalizeRegistrationLodge, confirmation, morningReport } from './reports.mjs';
+import { confirmation, morningReport } from './reports.mjs';
+import { validate } from './validate.mjs';
 import { exportRegistrations } from './export-workbook.mjs';
+import { handleAdmin } from './admin.mjs';
 import { gmailConfigured, sendGmail } from './gmail.mjs';
-
-function validate(raw) {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw) ||
-      Object.values(raw).some(value => !['string', 'number'].includes(typeof value) || String(value).length > 254)) {
-    throw new Error('Μη έγκυρα πεδία.');
-  }
-  const data = sanitizeForm_(raw);
-  validateForm_(data);
-  if (raw.partner === undefined || !Number.isSafeInteger(Number(raw.partner)) || Number(raw.partner) < 0 ||
-      !normalizeRegistrationLodge(data, catalog.lodges)) {
-    throw new Error('Ελέγξτε τη στοά και τους συνοδούς.');
-  }
-  return data;
-}
 
 const athensDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Athens' });
 const mailRecipients = value => (value || '').split(',').map(item => item.trim()).filter(Boolean);
@@ -65,6 +52,7 @@ export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
     if (pathname === '/export') return exportRegistrations(request, env);
+    if (pathname === '/admin' || pathname.startsWith('/admin/')) return handleAdmin(request, env);
     const allowedOrigin = request.headers.get('Origin') === env.FORM_ORIGIN;
     const headers = {
       'Cache-Control': 'no-store',
