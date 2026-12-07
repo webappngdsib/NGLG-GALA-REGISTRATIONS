@@ -343,6 +343,15 @@ mark{background:#ffe27a;color:inherit;border-radius:.15rem;padding:0 .05rem}
 .changed{color:#c40000!important;font-weight:700!important}
 .field.changed input,.field.changed select{color:#c40000;font-weight:700;border-color:#c40000}
 .was{color:#c40000;font-size:.75rem;font-weight:400}
+.lodge-box{flex:0 1 22rem;display:flex;flex-direction:column;gap:.2rem;min-width:0}
+.lodge-box select{font:inherit;font-size:1rem;padding:.5rem .6rem;border:1px solid var(--line);border-radius:.35rem;background:#fff;color:var(--ink);width:100%}
+.lodge-box select.active{border:2px solid var(--gold);background:#fffbea;font-weight:600}
+.lodge-bar{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;background:#fffbea;border:1px solid #ead8a4;border-radius:.5rem;padding:.6rem .9rem;margin-bottom:.8rem}
+.lodge-bar[hidden]{display:none}
+.lodge-bar h2{font-size:1.05rem;margin:0;flex:1 1 16rem}
+.lodge-bar button{padding:.35rem .7rem}
+.lodge-link{background:none;border:0;padding:0;font:inherit;color:inherit;text-align:left;cursor:pointer;text-decoration:underline dotted #9fb0c8;text-underline-offset:3px}
+.lodge-link:hover{color:var(--brand);text-decoration-color:var(--brand)}
 .search-box{flex:1 1 18rem;display:flex;flex-direction:column;gap:.2rem;min-width:0}
 .search-box input{width:100%}
 .hint{color:var(--muted);font-size:.8rem}
@@ -376,7 +385,12 @@ dialog h2{grid-column:1/-1;margin:0 0 .3rem;font-size:1.15rem}
 <div class="search-box"><input type="search" id="search" autocomplete="off" autofocus
 placeholder="Βρες Αδελφό: επώνυμο, όνομα ή κινητό (π.χ. «παπαδ γιωρ», «papadopoulos», «6944»)" aria-label="Αναζήτηση" aria-describedby="hint">
 <span class="hint" id="hint">Χωρίς τόνους, με ελληνικά ή greeklish, με οποιαδήποτε σειρά. Enter = επεξεργασία όταν βρεθεί ένας · Esc = καθάρισμα</span></div>
+<div class="lodge-box"><select id="lodge-filter" aria-label="Φίλτρο Στοάς" aria-describedby="lodge-hint"></select>
+<span class="hint" id="lodge-hint">Επιλέξτε Στοά για να δείτε τα μέλη της στο δείπνο</span></div>
 <span class="live" id="live">Φόρτωση…</span></div>
+<div class="lodge-bar" id="lodge-bar" hidden><h2 id="lodge-title"></h2>
+<button type="button" class="primary" id="lodge-add">+ Νέο μέλος αυτής της Στοάς</button>
+<button type="button" class="outline" id="lodge-clear">✕ Όλες οι Στοές</button></div>
 <div class="stats" id="stats"></div>
 <div class="wrap"><table><thead><tr id="head"></tr></thead><tbody id="rows"></tbody></table><div class="empty" id="empty" hidden>Δεν υπάρχουν εγγραφές.</div></div>
 </main>
@@ -409,7 +423,7 @@ const COLUMNS = [
 const $ = id => document.getElementById(id);
 const form = $('form');
 const F = form.elements;
-const state = { rows: [], tab: 'dec2026', search: [], shown: [], sort: 'created', dir: -1, editing: null, emailReady: true, loading: false };
+const state = { rows: [], tab: 'dec2026', lodge: '', search: [], shown: [], sort: 'created', dir: -1, editing: null, emailReady: true, loading: false };
 const api = (path, options = {}) => fetch('/admin/api/registrations' + path, {
   ...options, cache: 'no-store', credentials: 'same-origin',
   headers: { 'X-NGLG-Admin': '1', ...(options.body ? { 'Content-Type': 'application/json' } : {}) }
@@ -608,7 +622,10 @@ function openForm(row) {
   state.editing = row ? row.id : null;
   $('form-title').textContent = row ? 'Επεξεργασία εγγραφής #' + row.id : 'Νέα εγγραφή';
   $('form-error').textContent = '';
-  const data = row || { assembly: state.tab, partner: 0 };
+  const lodgeItem = !row && state.lodge ? CONFIG.lodges.find(item => lodgeLabel(item) === state.lodge) : null;
+  const lodgeRow = !row && state.lodge ? state.rows.find(item => item.lodge === state.lodge) : null;
+  const data = row || { assembly: state.tab, partner: 0, lodge: state.lodge || '',
+    province: lodgeRow?.province || lodgeItem?.registrationProvince || lodgeItem?.province || '' };
   F.assembly.value = data.assembly || state.tab;
   for (const key of ['name', 'surname', 'mobile', 'email']) F[key].value = data[key] || '';
   F.partner.value = data.partner ?? 0;
@@ -679,6 +696,14 @@ $('search').addEventListener('input', event => {
   }
   render();
 });
+$('lodge-filter').addEventListener('change', event => { setLodge(event.target.value); });
+$('lodge-clear').addEventListener('click', () => setLodge(''));
+$('lodge-add').addEventListener('click', () => openForm(null));
+function setLodge(lodge) {
+  state.lodge = lodge;
+  render();
+  window.scrollTo({ top: 0 });
+}
 $('search').addEventListener('keydown', event => {
   if (event.key === 'Escape') { event.target.value = ''; state.search = []; render(); }
   if (event.key === 'Enter' && state.shown.length === 1) { event.preventDefault(); openForm(state.shown[0]); }
@@ -703,6 +728,62 @@ function cell(text, className) {
   return td;
 }
 
+// Lodges that have registrations in the current assembly, grouped by province,
+// with how many members and people each one brings to the dinner.
+function renderLodgeFilter(assemblyRows) {
+  const lodges = new Map();
+  for (const row of assemblyRows) {
+    const key = row.lodge || '';
+    const entry = lodges.get(key) || { lodge: key, province: row.province || '', members: 0, people: 0 };
+    entry.members += 1;
+    entry.people += 1 + (Number(row.partner) || 0);
+    lodges.set(key, entry);
+  }
+  if (state.lodge && !lodges.has(state.lodge)) lodges.set(state.lodge, { lodge: state.lodge, province: '', members: 0, people: 0 });
+  const number = label => {
+    const item = CONFIG.lodges.find(lodge => lodgeLabel(lodge) === label);
+    return item && item.number !== '' ? Number(item.number) : 9999;
+  };
+  const byProvince = new Map();
+  for (const entry of [...lodges.values()].sort((a, b) => number(a.lodge) - number(b.lodge) || fold(a.lodge).localeCompare(fold(b.lodge), 'el'))) {
+    const province = entry.province || 'Χωρίς Επαρχία';
+    if (!byProvince.has(province)) byProvince.set(province, []);
+    byProvince.get(province).push(entry);
+  }
+  const select = $('lodge-filter');
+  const all = new Option('Όλες οι Στοές (' + lodges.size + ' με δηλώσεις)', '');
+  const groups = [...byProvince.entries()].sort((a, b) => a[0].localeCompare(b[0], 'el')).map(([province, entries]) => {
+    const group = document.createElement('optgroup');
+    group.label = province;
+    for (const entry of entries) {
+      group.append(new Option((entry.lodge || '(χωρίς Στοά)') + ' — ' + entry.members + (entry.members === 1 ? ' μέλος' : ' μέλη') +
+        ' · ' + entry.people + (entry.people === 1 ? ' άτομο' : ' άτομα'), entry.lodge));
+    }
+    return group;
+  });
+  select.replaceChildren(all, ...groups);
+  select.value = state.lodge;
+  select.classList.toggle('active', Boolean(state.lodge));
+  const selected = lodges.get(state.lodge);
+  $('lodge-bar').hidden = !state.lodge;
+  if (state.lodge) {
+    $('lodge-title').textContent = 'Στοά ' + state.lodge + ' — ' + TITLES[state.tab] + ': ' + selected.members +
+      (selected.members === 1 ? ' μέλος' : ' μέλη') + ', ' + selected.people + (selected.people === 1 ? ' άτομο' : ' άτομα') + ' στο δείπνο';
+  }
+  $('lodge-hint').textContent = state.lodge ? 'Εμφανίζονται μόνο τα μέλη αυτής της Στοάς' : 'Επιλέξτε Στοά για να δείτε τα μέλη της στο δείπνο';
+}
+// The lodge name in each row is a shortcut to that lodge's list.
+function lodgeButton(row, content) {
+  if (!row.lodge || state.lodge === row.lodge) return content;
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'lodge-link';
+  button.title = 'Εμφάνιση όλων των μελών της Στοάς';
+  button.append(content);
+  button.addEventListener('click', () => setLodge(row.lodge));
+  return button;
+}
+
 function render() {
   const tabs = $('tabs');
   tabs.replaceChildren(...CONFIG.assemblies.map(key => {
@@ -716,7 +797,9 @@ function render() {
     return button;
   }));
 
-  const inTab = state.rows.filter(row => row.assembly === state.tab);
+  const assemblyRows = state.rows.filter(row => row.assembly === state.tab);
+  renderLodgeFilter(assemblyRows);
+  const inTab = state.lodge ? assemblyRows.filter(row => row.lodge === state.lodge) : assemblyRows;
   const partners = inTab.reduce((sum, row) => sum + (Number(row.partner) || 0), 0);
   const changedCount = inTab.filter(row => row.original && Object.keys(row.original).length).length;
   const stats = [[inTab.length, 'Εγγραφές'], [partners, 'Συνοδοί'], [inTab.length + partners, 'Σύνολο ατόμων'], [changedCount, 'Με διορθώσεις']];
@@ -777,7 +860,7 @@ function render() {
     const partners = td(part('partner', String(row.partner ?? 0)));
     partners.className = 'num';
     tr.append(cell(formatDate(row.created)), name, td(part('salutation')),
-      td(part('office', [row.statusType, row.office].filter(Boolean).join(' - '), ['statusType'])), td(part('province')), td(part('lodge')),
+      td(part('office', [row.statusType, row.office].filter(Boolean).join(' - '), ['statusType'])), td(part('province')), td(lodgeButton(row, part('lodge'))),
       partners, td(part('mobile')), td(part('email')));
     const actions = cell('', 'actions');
     const edit = Object.assign(document.createElement('button'), { className: 'outline', type: 'button', textContent: 'Επεξεργασία' });
