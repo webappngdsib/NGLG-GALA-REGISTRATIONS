@@ -114,6 +114,35 @@
     .email-actions { display:grid; grid-template-columns:1fr 1.5fr; gap:12px; margin-top:20px; }
     .email-actions button { margin:0; padding:14px 10px; font-size:14px; }
     .email-actions .secondary { background:#626b75; }
+    .deadline { width:min(640px,100%); margin:16px auto 4px; padding:18px 16px 16px; border:2px solid var(--gold); border-radius:16px;
+      background:radial-gradient(120% 140% at 50% 0%,#1d4f8f 0%,#0a2347 55%,#04142b 100%); color:#fff;
+      box-shadow:0 10px 30px #000a,inset 0 0 0 1px #ffffff14,0 0 0 4px #d0aa4f22; position:relative; overflow:hidden; }
+    .deadline::before { content:""; position:absolute; inset:-40% -10% auto; height:70%; pointer-events:none;
+      background:linear-gradient(100deg,transparent 35%,#f0dda033 50%,transparent 65%); animation:deadlineShine 6s ease-in-out infinite; }
+    .deadline[hidden],.countdown[hidden] { display:none; }
+    .deadline.closed .deadline-icon { animation:none; }
+    .deadline-icon { display:inline-block; font-size:26px; animation:hourglass 3s ease-in-out infinite; transform-origin:50% 55%; }
+    .deadline-title { margin:4px 0 2px; color:var(--gold-light); font-size:14px; font-weight:800; letter-spacing:1.6px; }
+    .deadline-date { margin:0 0 14px; color:#fff; font:700 clamp(18px,4.4vw,24px) "Playfair Display",serif; text-shadow:0 2px 6px #000a; }
+    .deadline-date b { color:var(--gold-light); }
+    .countdown { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; max-width:470px; margin:0 auto; }
+    .countdown-unit { padding:10px 4px 8px; border:1px solid #d0aa4fb0; border-radius:12px;
+      background:linear-gradient(180deg,#fffdf4,#efe0b5); box-shadow:0 6px 14px #0008,inset 0 -3px 0 #c7a24b66; }
+    .countdown-value { display:block; color:#0a2347; font:800 clamp(28px,8vw,44px)/1 Montserrat,sans-serif; font-variant-numeric:tabular-nums; }
+    .countdown-label { display:block; margin-top:5px; color:#7b5a12; font-size:11px; font-weight:800; letter-spacing:.8px; }
+    .countdown-unit.tick .countdown-value { animation:tick .5s ease-out; }
+    .deadline-note { margin:13px 0 0; color:#dbe5f3; font-size:13px; font-weight:600; }
+    .deadline.urgent { border-color:#ff6b5a; box-shadow:0 10px 30px #000a,0 0 0 4px #ff6b5a44; animation:urgentGlow 1.6s ease-in-out infinite alternate; }
+    .deadline.urgent .countdown-unit { background:linear-gradient(180deg,#fff5f2,#ffd7cf); border-color:#e0533f; }
+    .deadline.urgent .countdown-value { color:#9b1c1c; }
+    .deadline.closed { border-color:#b12a2a; background:linear-gradient(160deg,#4a1010,#260707); }
+    .deadline.closed .deadline-date { color:#ffd9d2; }
+    @keyframes deadlineShine { 0%,60% { transform:translateX(-70%); } 100% { transform:translateX(70%); } }
+    @keyframes hourglass { 0%,40% { transform:rotate(0); } 50%,90% { transform:rotate(180deg); } 100% { transform:rotate(360deg); } }
+    @keyframes tick { from { transform:translateY(-6px); opacity:.35; } to { transform:none; opacity:1; } }
+    @keyframes urgentGlow { from { box-shadow:0 10px 30px #000a,0 0 0 3px #ff6b5a33; } to { box-shadow:0 10px 30px #000a,0 0 0 7px #ff6b5a66; } }
+    @media(prefers-reduced-motion:reduce) { .deadline::before,.deadline-icon,.countdown-unit.tick .countdown-value,.deadline.urgent { animation:none; } }
+    @media(max-width:600px) { .deadline{padding:15px 10px 13px}.countdown{gap:6px}.countdown-label{font-size:9.5px;letter-spacing:.3px} }
     @keyframes hammerPulse { from{transform:scale(.92)} to{transform:scale(1.1)} }
     @media(max-width:600px) {
       body{padding:6px}.form-container{padding:0 17px 25px;border-radius:12px}.hero-zone{margin:0 -17px 24px;padding:22px 14px}h1{font-size:18px}
@@ -144,6 +173,18 @@
         </select>
       </div>
       <p class="event-line">Δήλωση Συμμετοχής στο Δείπνο, ώρα 20:30<br><span id="event-date">Επιλέξτε Μεγάλη Συνέλευση</span></p>
+      <section class="deadline" id="deadline" aria-labelledby="deadline-title">
+        <span class="deadline-icon" aria-hidden="true">⏳</span>
+        <p class="deadline-title" id="deadline-title">ΟΙ ΔΗΛΩΣΕΙΣ ΣΥΜΜΕΤΟΧΗΣ ΓΙΝΟΝΤΑΙ ΔΕΚΤΕΣ ΕΩΣ</p>
+        <p class="deadline-date" id="deadline-date">Τετάρτη <b>16 Δεκεμβρίου 2026</b> · ώρα <b>22:30</b> (ώρα Ελλάδος)</p>
+        <div class="countdown" id="countdown" role="timer" aria-live="off">
+          <div class="countdown-unit"><span class="countdown-value" id="cd-days">--</span><span class="countdown-label">ΗΜΕΡΕΣ</span></div>
+          <div class="countdown-unit"><span class="countdown-value" id="cd-hours">--</span><span class="countdown-label">ΩΡΕΣ</span></div>
+          <div class="countdown-unit"><span class="countdown-value" id="cd-minutes">--</span><span class="countdown-label">ΛΕΠΤΑ</span></div>
+          <div class="countdown-unit"><span class="countdown-value" id="cd-seconds">--</span><span class="countdown-label">ΔΕΥΤΕΡΟΛΕΠΤΑ</span></div>
+        </div>
+        <p class="deadline-note" id="deadline-note">για το Δείπνο της Μεγάλης Συνέλευσης της 19ης Δεκεμβρίου 2026</p>
+      </section>
       <a class="website" href="https://www.nglgreece.org" target="_blank" rel="noopener">www.nglgreece.org</a>
     </header>
     <form id="myForm">
@@ -254,6 +295,45 @@
       }
     };
     const byId=id=>document.getElementById(id);
+    // Registrations for the December dinner close on 16/12/2026 at 22:30 Athens
+    // time (EET, UTC+2). The server enforces the same deadline.
+    const DEC_DEADLINE = Date.parse('2026-12-16T20:30:00Z');
+    let clockOffset = 0;
+    const decClosed = () => Date.now() + clockOffset >= DEC_DEADLINE;
+    const pad = value => String(value).padStart(2, '0');
+    function setCountdownValue(id, value) {
+      const element = byId(id);
+      if (element.textContent === value) return;
+      element.textContent = value;
+      const unit = element.parentElement;
+      unit.classList.remove('tick'); void unit.offsetWidth; unit.classList.add('tick');
+    }
+    function updateCountdown() {
+      const box = byId('deadline');
+      box.hidden = byId('assembly').value === 'may2027';
+      const remaining = DEC_DEADLINE - (Date.now() + clockOffset);
+      if (remaining <= 0) {
+        box.classList.remove('urgent'); box.classList.add('closed');
+        byId('deadline-title').textContent = 'ΟΙ ΔΗΛΩΣΕΙΣ ΕΧΟΥΝ ΚΛΕΙΣΕΙ';
+        byId('deadline-date').textContent = 'Η προθεσμία έληξε την Τετάρτη 16 Δεκεμβρίου 2026, 22:30 (ώρα Ελλάδος)';
+        byId('countdown').hidden = true;
+        const option = byId('assembly').querySelector('option[value="dec2026"]');
+        if (option && !option.disabled) { option.disabled = true; option.textContent += ' — ΕΚΛΕΙΣΑΝ ΟΙ ΔΗΛΩΣΕΙΣ'; }
+        if (byId('assembly').value === 'dec2026') { byId('assembly').value = ''; updateAssembly(); }
+        return false;
+      }
+      const seconds = Math.floor(remaining / 1000);
+      setCountdownValue('cd-days', String(Math.floor(seconds / 86400)));
+      setCountdownValue('cd-hours', pad(Math.floor(seconds % 86400 / 3600)));
+      setCountdownValue('cd-minutes', pad(Math.floor(seconds % 3600 / 60)));
+      setCountdownValue('cd-seconds', pad(seconds % 60));
+      box.classList.toggle('urgent', remaining < 86400000);
+      byId('deadline-note').textContent = remaining < 86400000
+        ? 'ΤΕΛΕΥΤΑΙΑ ΗΜΕΡΑ ΓΙΑ ΔΗΛΩΣΕΙΣ ΣΤΟ ΔΕΙΠΝΟ ΤΗΣ 19ης ΔΕΚΕΜΒΡΙΟΥ 2026'
+        : 'για το Δείπνο της Μεγάλης Συνέλευσης της 19ης Δεκεμβρίου 2026';
+      return true;
+    }
+    const countdownTimer = setInterval(() => { if (!updateCountdown()) clearInterval(countdownTimer); }, 1000);
     async function initializeForm() {
       try {
         const response = await fetch('./public/catalog.json');
@@ -269,6 +349,7 @@
           const response = await fetch(apiOrigin + '/health', { cache:'no-store', headers:testHeaders, signal:AbortSignal.timeout(8000) });
           if (!response.ok) throw new Error();
           const status = await response.json();
+          if (Number.isFinite(status.serverTime)) { clockOffset = status.serverTime - Date.now(); updateCountdown(); }
           if (testKey) {
             if (!status.testReady) {
               showMessage('Ο σύνδεσμος δοκιμής δεν είναι διαθέσιμος.','error');
@@ -297,6 +378,7 @@
       const select=byId('assembly');
       const config=assemblyConfigs[select.value];
       byId('event-date').textContent=config?config.dateLine:'Επιλέξτε Μεγάλη Συνέλευση';
+      byId('deadline').hidden = select.value === 'may2027';
       markCompleted(select);
     }
     function markCompleted(element) {
@@ -415,6 +497,11 @@
       event.preventDefault();
       if (byId('submitBtn').disabled) return;
       if (!byId('myForm').checkValidity()) { byId('myForm').reportValidity(); return; }
+      if (byId('assembly').value === 'dec2026' && decClosed()) {
+        updateCountdown();
+        showMessage('Οι δηλώσεις για το δείπνο της 19ης Δεκεμβρίου 2026 έκλεισαν στις 16/12/2026, 22:30.','error');
+        return;
+      }
       openEmailCheck();
     }
     function sendForm() {
@@ -438,7 +525,7 @@
       element.addEventListener('blur',()=>markCompleted(element));
     });
     byId('confirm-email').addEventListener('input',updateEmailHint);
-    byId('myForm').addEventListener('submit',submitForm); updateAssembly(); checkSalutationStyle(); initializeForm();
+    byId('myForm').addEventListener('submit',submitForm); updateAssembly(); checkSalutationStyle(); updateCountdown(); initializeForm();
   </script>
 </body>
 </html>

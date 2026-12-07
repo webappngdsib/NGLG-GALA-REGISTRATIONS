@@ -4,6 +4,10 @@ import { exportRegistrations } from './export-workbook.mjs';
 import { handleAdmin } from './admin.mjs';
 import { gmailConfigured, sendGmail } from './gmail.mjs';
 
+// Public registrations for the December dinner close on 16/12/2026 at 22:30
+// Athens time (EET, UTC+2). The private /admin page can still add entries.
+const DEC_DEADLINE = Date.parse('2026-12-16T20:30:00Z');
+
 const athensDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Athens' });
 const mailRecipients = value => (value || '').split(',').map(item => item.trim()).filter(Boolean);
 
@@ -73,7 +77,7 @@ export default {
     if (request.method === 'GET' && pathname === '/health') {
       try {
         await env.DB.prepare('SELECT 1 AS ready FROM registrations LIMIT 1').first();
-        return json(200, { ok: true, registrationsOpen: env.REGISTRATIONS_OPEN === 'true', ...(test ? { testReady: gmailConfigured(env) } : {}) });
+        return json(200, { ok: true, registrationsOpen: env.REGISTRATIONS_OPEN === 'true', serverTime: Date.now(), decDeadline: DEC_DEADLINE, ...(test ? { testReady: gmailConfigured(env) } : {}) });
       } catch {
         return json(503, { ok: false });
       }
@@ -104,6 +108,9 @@ export default {
       }
     } catch (error) {
       return json(400, { error: error instanceof SyntaxError ? 'Μη έγκυρη δήλωση.' : error.message });
+    }
+    if (!test && data.assembly === 'dec2026' && Date.now() >= DEC_DEADLINE) {
+      return json(403, { error: 'Οι δηλώσεις για το δείπνο της 19ης Δεκεμβρίου 2026 έκλεισαν στις 16/12/2026, 22:30.' });
     }
 
     try {
