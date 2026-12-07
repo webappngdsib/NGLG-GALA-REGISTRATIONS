@@ -92,3 +92,5 @@ node server.mjs export may2027 > may2027.csv
 
 Μετά τη δοκιμή παραγωγής, ενεργοποιήστε τις υποβολές με
 `REGISTRATIONS_OPEN=true` στο `wrangler.jsonc` και δημοσιεύστε τη ρύθμιση.
+
+DHMHTRH EXE @@@)@@@47fe72c0d9a23c4f180d25b8d26dd5a5@@2027
