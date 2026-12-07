@@ -66,7 +66,7 @@ export default {
     if (allowedOrigin) headers['Access-Control-Allow-Origin'] = env.FORM_ORIGIN;
     const json = (status, value) => Response.json(value, { status, headers });
 
-    if (request.method === 'OPTIONS' && allowedOrigin && ['/health', '/api/registrations'].includes(pathname)) {
+    if (request.method === 'OPTIONS' && allowedOrigin && ['/health', '/api/registrations', '/api/stats'].includes(pathname)) {
       return new Response(null, { status: 204, headers: {
         ...headers,
         'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
@@ -78,6 +78,28 @@ export default {
       try {
         await env.DB.prepare('SELECT 1 AS ready FROM registrations LIMIT 1').first();
         return json(200, { ok: true, registrationsOpen: env.REGISTRATIONS_OPEN === 'true', serverTime: Date.now(), decDeadline: DEC_DEADLINE, ...(test ? { testReady: gmailConfigured(env) } : {}) });
+      } catch {
+        return json(503, { ok: false });
+      }
+    }
+    // Public aggregate counts for the Grand Secretary's Corfu page: numbers only,
+    // never names, mobiles or emails. Test entries ('test-…') are excluded.
+    if (pathname === '/api/stats') {
+      if (request.method !== 'GET') return json(405, { error: 'Μη επιτρεπτή μέθοδος.' });
+      try {
+        const { results } = await env.DB.prepare(`
+          SELECT assembly, COUNT(*) AS registrations,
+                 COALESCE(SUM(MAX(0, CAST(COALESCE(json_extract(payload, '$.partner'), 0) AS INTEGER))), 0) AS partners
+          FROM registrations WHERE assembly IN ('dec2026', 'may2027') GROUP BY assembly
+        `).all();
+        const stats = {};
+        for (const key of ['dec2026', 'may2027']) {
+          const row = results.find(item => item.assembly === key) || {};
+          const registrations = Number(row.registrations) || 0;
+          const partners = Number(row.partners) || 0;
+          stats[key] = { registrations, partners, total: registrations + partners };
+        }
+        return json(200, { ok: true, updated: new Date().toISOString(), ...stats });
       } catch {
         return json(503, { ok: false });
       }
