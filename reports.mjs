@@ -160,9 +160,9 @@ function validateForm_(data) {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email)) throw new Error('Μη έγκυρη διεύθυνση email.');
 }
 
-export function confirmation(data) {
+export function confirmation(data, { updated = false } = {}) {
   const event = EVENT_DETAILS[data.assembly];
-  const subject = 'Επιβεβαίωση Εγγραφής ' + data.salutation + ' ' + data.name + ' ' + data.surname + ' στο ' + event.dinner.replace(/^το /, '');
+  const subject = (updated ? 'Ενημέρωση Εγγραφής ' : 'Επιβεβαίωση Εγγραφής ') + data.salutation + ' ' + data.name + ' ' + data.surname + ' στο ' + event.dinner.replace(/^το /, '');
   const rows = [
     ['Μεγάλη Συνέλευση', event.title],
     ['Ονοματεπώνυμο', data.name + ' ' + data.surname],
@@ -188,7 +188,7 @@ export function confirmation(data) {
     '<div style="padding:28px;border:1px solid #d0aa4f">' +
     '<h2>Ευχαριστούμε για τη δήλωση συμμετοχής</h2>' +
     '<p>Αγαπητέ ' + escapeHtml_(data.salutation + ' ' + data.name + ' ' + data.surname) + ',</p>' +
-    '<p>Η εγγραφή σας καταχωρίστηκε επιτυχώς.</p>' +
+    '<p>' + (updated ? 'Τα στοιχεία της εγγραφής σας ενημερώθηκαν. Ισχύουν τα παρακάτω στοιχεία.' : 'Η εγγραφή σας καταχωρίστηκε επιτυχώς.') + '</p>' +
     '<div style="margin:18px 0;padding:14px;border:2px solid #a32626;background:#fff0e8;color:#861c1c;font-weight:bold">' +
     'ΠΡΟΣΟΧΗ: Η ΔΗΛΩΣΗ ΣΥΜΜΕΤΟΧΗΣ ΑΦΟΡΑ ΤΟ ΔΕΙΠΝΟ ΚΑΙ ΟΧΙ ΤΗ ΜΕΓΑΛΗ ΣΥΝΕΛΕΥΣΗ.</div>' +
     '<table style="width:100%;border-collapse:collapse">' + tableRows + '</table>' +
@@ -196,7 +196,7 @@ export function confirmation(data) {
     '</div></div>';
 
   const plain = 'Αγαπητέ ' + data.salutation + ' ' + data.name + ' ' + data.surname + ',\n\n' +
-    'Η εγγραφή σας καταχωρίστηκε επιτυχώς για ' + event.dinner + '.\n\n' +
+    (updated ? 'Τα στοιχεία της εγγραφής σας για ' + event.dinner + ' ενημερώθηκαν.\n\n' : 'Η εγγραφή σας καταχωρίστηκε επιτυχώς για ' + event.dinner + '.\n\n') +
     'ΠΡΟΣΟΧΗ: Η ΔΗΛΩΣΗ ΣΥΜΜΕΤΟΧΗΣ ΑΦΟΡΑ ΤΟ ΔΕΙΠΝΟ ΚΑΙ ΟΧΙ ΤΗ ΜΕΓΑΛΗ ΣΥΝΕΛΕΥΣΗ.\n\n' +
     'Για τη Διοργάνωση\nΟ Μέγας Γραμματεύς\nΠσεβ. Αδ. Δημήτριος Σκιαδόπουλος';
 
