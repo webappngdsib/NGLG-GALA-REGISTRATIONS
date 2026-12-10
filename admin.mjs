@@ -10,6 +10,10 @@ import { provinceReport } from './province-report.mjs';
 
 const COOKIE = '__Host-nglg_admin';
 const SESSION_SECONDS = 8 * 60 * 60;
+// The province report is read-only and shows no phones or emails, so a device
+// that entered the key once keeps access to it for a year (until the key changes).
+const REPORT_COOKIE = '__Host-nglg_report';
+const REPORT_SECONDS = 365 * 24 * 60 * 60;
 const ASSEMBLIES = ['dec2026', 'may2027'];
 const TRACKED_FIELDS = ['assembly', 'name', 'surname', 'salutation', 'statusType', 'office', 'province', 'lodge', 'partner', 'mobile', 'email'];
 const encoder = new TextEncoder();
@@ -49,24 +53,28 @@ async function keyMatches(env, key) {
   return sameBytes(actual, expected);
 }
 
-async function createSession(env) {
-  const expires = Math.floor(Date.now() / 1000) + SESSION_SECONDS;
-  return expires + '.' + hex(await hmac(env, 'session:' + expires));
+async function createSession(env, purpose = 'session', seconds = SESSION_SECONDS) {
+  const expires = Math.floor(Date.now() / 1000) + seconds;
+  return expires + '.' + hex(await hmac(env, purpose + ':' + expires));
 }
 
-async function validSession(request, env) {
+async function validSession(request, env, purpose = 'session', name = COOKIE) {
   if (!keyConfigured(env)) return false;
   const cookie = (request.headers.get('Cookie') || '').split(/;\s*/)
-    .find(part => part.startsWith(COOKIE + '='))?.slice(COOKIE.length + 1);
+    .find(part => part.startsWith(name + '='))?.slice(name.length + 1);
   const match = /^(\d{10})\.([a-f0-9]{64})$/.exec(cookie || '');
   if (!match || Number(match[1]) <= Date.now() / 1000) return false;
-  const expected = await hmac(env, 'session:' + match[1]);
+  const expected = await hmac(env, purpose + ':' + match[1]);
   const actual = Uint8Array.from(match[2].match(/../g), byte => parseInt(byte, 16));
   return sameBytes(actual, expected);
 }
 
-const sessionCookie = (value, maxAge) =>
-  `${COOKIE}=${value}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAge}`;
+const sessionCookie = (value, maxAge, name = COOKIE, sameSite = 'Strict') =>
+  `${name}=${value}; Path=/; HttpOnly; Secure; SameSite=${sameSite}; Max-Age=${maxAge}`;
+const reportAccess = async (request, env) =>
+  await validSession(request, env, 'report', REPORT_COOKIE) || await validSession(request, env);
+// Only return to pages of this site after sign-in.
+const safeNext = value => typeof value === 'string' && /^\/admin(\/report)?(\?[^#]*)?$/.test(value) ? value : '/admin';
 
 function nonce() {
   return btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));
@@ -89,25 +97,25 @@ function html(status, body, scriptNonce, extraHeaders = {}) {
 const escapeHtml = value => String(value).replace(/[&<>"']/g, char =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 
-function loginPage(status, message = '') {
+function loginPage(status, message = '', next = '/admin', info = false) {
   return html(status, `<!doctype html><html lang="el"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Διαχείριση εγγραφών</title>
 <style>body{font:1rem system-ui,sans-serif;background:#f1f4f9;color:#102d52;margin:0;padding:1rem}
 main{max-width:28rem;margin:8vh auto;background:#fff;padding:1.5rem;border-radius:.75rem;box-shadow:0 2px 12px #102d5222}
 h1{font-size:1.4rem;margin-top:0}label,input,button{display:block}input,button{box-sizing:border-box;width:100%;font:inherit;padding:.7rem;margin-top:.5rem}
 input{border:1px solid #9fb0c8;border-radius:.3rem}button{color:#fff;background:#123f78;border:0;border-radius:.3rem;cursor:pointer;margin-top:1rem}
-p[role]{color:#942b1f;font-weight:600}</style>
+p[role]{color:#942b1f;font-weight:600}.info{background:#eef4fc;border-left:4px solid #123f78;padding:.6rem .8rem}</style>
 <main><h1>Διαχείριση εγγραφών δείπνου</h1>
-${message ? '<p role="alert">' + escapeHtml(message) + '</p>' : ''}
-<form method="post" action="/admin/login"><label for="key">Κλειδί πρόσβασης</label>
+${message ? (info ? '<p class="info">' : '<p role="alert">') + escapeHtml(message) + '</p>' : ''}
+<form method="post" action="/admin/login"><input type="hidden" name="next" value="${escapeHtml(next)}"><label for="key">Κλειδί πρόσβασης</label>
 <input id="key" name="key" type="password" autocomplete="current-password" required maxlength="256" autofocus>
 <button>Είσοδος</button></form></main></html>`);
 }
 
-async function readKey(request) {
+async function readForm(request) {
   if (!/^application\/x-www-form-urlencoded(?:;|$)/i.test(request.headers.get('Content-Type') || '') ||
       Number(request.headers.get('Content-Length')) > 4000) return null;
-  return (await request.formData()).get('key');
+  return request.formData();
 }
 
 async function readJson(request) {
@@ -256,11 +264,13 @@ export async function handleAdmin(request, env) {
   }
 
   if (path === '/admin/login' && request.method === 'POST') {
-    const key = await readKey(request);
-    if (!await keyMatches(env, key)) return loginPage(403, 'Το κλειδί δεν είναι σωστό.');
-    return new Response(null, { status: 303, headers: {
-      ...securityHeaders, Location: '/admin', 'Set-Cookie': sessionCookie(await createSession(env), SESSION_SECONDS)
-    } });
+    const form = await readForm(request);
+    const next = safeNext(form?.get('next'));
+    if (!await keyMatches(env, form?.get('key'))) return loginPage(403, 'Το κλειδί δεν είναι σωστό.', next);
+    const headers = new Headers({ ...securityHeaders, Location: next });
+    headers.append('Set-Cookie', sessionCookie(await createSession(env), SESSION_SECONDS));
+    headers.append('Set-Cookie', sessionCookie(await createSession(env, 'report', REPORT_SECONDS), REPORT_SECONDS, REPORT_COOKIE, 'Lax'));
+    return new Response(null, { status: 303, headers });
   }
 
   if (path === '/admin/logout' && request.method === 'POST') {
@@ -270,7 +280,10 @@ export async function handleAdmin(request, env) {
   }
 
   if (path === '/admin/report' && request.method === 'GET') {
-    if (!await validSession(request, env)) return loginPage(200);
+    if (!await reportAccess(request, env)) {
+      const url = new URL(request.url);
+      return loginPage(200, 'Βάλτε το κλειδί μία φορά. Η συσκευή θα θυμάται την πρόσβαση στην αναφορά για 1 χρόνο.', url.pathname + url.search, true);
+    }
     const scriptNonce = nonce();
     try {
       return html(200, await provinceReport(env, new URL(request.url), scriptNonce), scriptNonce);
