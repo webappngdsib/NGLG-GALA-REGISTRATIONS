@@ -2,6 +2,7 @@ import catalog from './public/catalog.json' with { type: 'json' };
 import { confirmation } from './reports.mjs';
 import { validate } from './validate.mjs';
 import { gmailConfigured, sendGmail } from './gmail.mjs';
+import { provinceReport } from './province-report.mjs';
 
 // Private management page for registrations. Access uses the same secret as
 // /export (EXPORT_ACCESS_KEY). After sign-in a signed, HttpOnly cookie keeps
@@ -268,6 +269,17 @@ export async function handleAdmin(request, env) {
     } });
   }
 
+  if (path === '/admin/report' && request.method === 'GET') {
+    if (!await validSession(request, env)) return loginPage(200);
+    const scriptNonce = nonce();
+    try {
+      return html(200, await provinceReport(env, new URL(request.url), scriptNonce), scriptNonce);
+    } catch {
+      console.error('Province report failed');
+      return loginPage(503, 'Η αναφορά δεν φορτώθηκε. Δοκιμάστε ξανά.');
+    }
+  }
+
   if (path === '/admin' && request.method === 'GET') {
     if (!await validSession(request, env)) return loginPage(200);
     const scriptNonce = nonce();
@@ -378,6 +390,7 @@ dialog h2{grid-column:1/-1;margin:0 0 .3rem;font-size:1.15rem}
 <header><h1>Διαχείριση εγγραφών δείπνου ΕΜΣΤΕ</h1>
 <button class="light" id="add">+ Νέα εγγραφή</button>
 <button class="ghost" id="refresh">Ανανέωση</button>
+<a class="btn ghost" href="/admin/report?province=%CE%99%CE%9F%CE%9D%CE%99%CE%A9%CE%9D%20%CE%9D%CE%97%CE%A3%CE%A9%CE%9D">Αναφορά Επαρχίας</a>
 <a class="btn ghost" href="/export">Λήψη Excel</a>
 <form method="post" action="/admin/logout"><button class="ghost">Αποσύνδεση</button></form></header>
 <main>
