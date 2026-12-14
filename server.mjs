@@ -171,7 +171,7 @@ createServer(async (req,res) => {
     if (!raw || Object.values(raw).some(value=>!['string','number'].includes(typeof value) || String(value).length>254)) throw Error('Μη έγκυρα πεδία.');
     data = sanitizeForm_(raw);
     validateForm_(data);
-    if (!Number.isSafeInteger(Number(raw.partner)) || Number(raw.partner)<0 ||
+    if (!Number.isSafeInteger(Number(raw.partner)) || Number(raw.partner)<0 || Number(raw.partner)>5 ||
         !normalizeRegistrationLodge(data, catalog.lodges)) {
       throw Error('Ελέγξτε τη στοά και τους συνοδούς.');
     }

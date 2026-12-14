@@ -209,7 +209,7 @@
         <option value="ΣΤΟΑ ΚΕΝΤΡΟΥ">ΣΤΟΑ ΚΕΝΤΡΟΥ</option>
       </select>
       <label for="lodge" data-icon="△">Στοά</label><select id="lodge" name="lodge" required><option value="">-- Πρώτα επιλέξτε Επαρχία --</option></select>
-      <label for="partner" data-icon="♙">Αριθμός συνοδών στο δείπνο</label><input id="partner" type="number" name="partner" min="0" value="0" required>
+      <label for="partner" data-icon="♙">Αριθμός συνοδών στο δείπνο</label><input id="partner" type="number" name="partner" min="0" max="5" step="1" value="0" required>
       <label for="mobile" data-icon="☎">Κινητό τηλέφωνο</label><input id="mobile" type="tel" name="mobile" inputmode="tel" placeholder="6951087654" required>
       <label for="email" data-icon="✉">Email δηλωμένο στη Στοά σας</label><input id="email" type="email" name="email" placeholder="name@example.com" required>
       <button type="submit" id="submitBtn" disabled>ΕΓΓΡΑΦΗ</button><div id="message" class="message" role="status"></div>

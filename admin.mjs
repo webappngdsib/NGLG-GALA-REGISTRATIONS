@@ -443,7 +443,7 @@ placeholder="Βρες Αδελφό: επώνυμο, όνομα ή κινητό (
 <label class="field full">Βαθμός / Αξίωμα<select name="office" required></select></label>
 <label class="field">Επαρχία / Περιφέρεια<select name="province" required></select></label>
 <label class="field">Στοά<select name="lodge" required></select></label>
-<label class="field">Συνοδοί<input name="partner" type="number" min="0" max="20" step="1" value="0" required></label>
+<label class="field">Συνοδοί<input name="partner" type="number" min="0" max="5" step="1" value="0" required></label>
 <label class="field">Κινητό<input name="mobile" type="tel" inputmode="tel" required maxlength="20" placeholder="69XXXXXXXX"></label>
 <label class="field full">Email<input name="email" type="email" required maxlength="200"></label>
 <label class="check"><input type="checkbox" name="sendEmail" checked><span id="send-label">Αποστολή email επιβεβαίωσης στον Αδελφό</span></label>
