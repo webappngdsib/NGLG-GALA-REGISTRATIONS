@@ -8,7 +8,7 @@
 const encoder = new TextEncoder();
 const TOKEN_SECONDS = 30 * 24 * 60 * 60;
 
-const keyConfigured = env => typeof env.EXPORT_ACCESS_KEY === 'string' && env.EXPORT_ACCESS_KEY.length >= 24;
+export const keyConfigured = env => typeof env.EXPORT_ACCESS_KEY === 'string' && env.EXPORT_ACCESS_KEY.length >= 24;
 const hex = bytes => Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
 
 async function sign(env, message) {
@@ -21,7 +21,7 @@ function sameBytes(a, b) {
   return a.byteLength === b.byteLength && crypto.subtle.timingSafeEqual(a, b);
 }
 
-async function keyMatches(env, key) {
+export async function keyMatches(env, key) {
   if (typeof key !== 'string' || !key || key.length > 256) return false;
   const [actual, expected] = await Promise.all([
     crypto.subtle.digest('SHA-256', encoder.encode(key)),
@@ -30,12 +30,12 @@ async function keyMatches(env, key) {
   return sameBytes(actual, expected);
 }
 
-async function createToken(env) {
+export async function createToken(env) {
   const expires = Math.floor(Date.now() / 1000) + TOKEN_SECONDS;
   return { token: 'names.' + expires + '.' + hex(await sign(env, 'names:' + expires)), expires };
 }
 
-async function tokenValid(env, token) {
+export async function tokenValid(env, token) {
   const match = /^names\.(\d{10})\.([a-f0-9]{64})$/.exec(typeof token === 'string' ? token : '');
   if (!match || Number(match[1]) <= Date.now() / 1000) return false;
   const actual = Uint8Array.from(match[2].match(/../g), byte => parseInt(byte, 16));

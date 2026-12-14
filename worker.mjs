@@ -3,6 +3,7 @@ import { validate } from './validate.mjs';
 import { exportRegistrations } from './export-workbook.mjs';
 import { handleAdmin } from './admin.mjs';
 import { dinnerNames } from './dinner-names.mjs';
+import { dinnerSeating } from './seating.mjs';
 import { gmailConfigured, sendGmail } from './gmail.mjs';
 
 // Public registrations for the December dinner close on 16/12/2026 at 22:30
@@ -59,6 +60,7 @@ export default {
     if (pathname === '/export') return exportRegistrations(request, env);
     if (pathname === '/admin' || pathname.startsWith('/admin/')) return handleAdmin(request, env);
     if (pathname === '/api/dinner-names') return dinnerNames(request, env);
+    if (pathname === '/api/dinner-seating') return dinnerSeating(request, env);
     const allowedOrigin = request.headers.get('Origin') === env.FORM_ORIGIN;
     const headers = {
       'Cache-Control': 'no-store',
