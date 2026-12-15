@@ -214,7 +214,7 @@
       <label for="email" data-icon="✉">Email δηλωμένο στη Στοά σας</label><input id="email" type="email" name="email" placeholder="name@example.com" required>
       <button type="submit" id="submitBtn" disabled>ΕΓΓΡΑΦΗ</button><div id="message" class="message" role="status"></div>
       <noscript>Η φόρμα χρειάζεται ενεργοποιημένη JavaScript.</noscript>
-      <p class="build-version">BUILD NGLG-7S-R8</p>
+      <p class="build-version">BUILD NGLG-7S-R9</p>
     </form>
   </main>
   <section id="confirmation" class="confirmation" aria-modal="true" role="dialog">
@@ -276,10 +276,15 @@
     const testKey = apiOrigin ? new URLSearchParams(location.hash.slice(1)).get('test') : null;
     const testHeaders = testKey ? { 'X-NGLG-Test-Key': testKey } : {};
     async function submitRegistration(data) {
-      const response = await fetch(apiOrigin + '/api/registrations', {
-        method:'POST', cache:'no-store', headers:{'Content-Type':'application/json', ...testHeaders},
-        body:JSON.stringify(data), signal:AbortSignal.timeout(25000)
-      });
+      let response;
+      try {
+        response = await fetch(apiOrigin + '/api/registrations', {
+          method:'POST', cache:'no-store', headers:{'Content-Type':'application/json', ...testHeaders},
+          body:JSON.stringify(data), signal:AbortSignal.timeout(30000)
+        });
+      } catch {
+        throw new Error('Δεν υπήρξε σύνδεση με την υπηρεσία εγγραφών. Ελέγξτε τη σύνδεσή σας (ή δοκιμάστε από Wi-Fi) και πατήστε ξανά ΕΓΓΡΑΦΗ.');
+      }
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error || 'Η υποβολή απέτυχε. Δοκιμάστε ξανά.');
       return payload;
@@ -346,9 +351,21 @@
       }
       if (apiOrigin) {
         try {
-          const response = await fetch(apiOrigin + '/health', { cache:'no-store', headers:testHeaders, signal:AbortSignal.timeout(8000) });
-          if (!response.ok) throw new Error();
-          const status = await response.json();
+          // Έως 3 προσπάθειες (κινητά δίκτυα με αργή πρώτη σύνδεση): αν αποτύχουν όλες, η φόρμα μένει ανοιχτή — ο server ελέγχει ούτως ή άλλως.
+          let status = null;
+          for (let attempt = 1; attempt <= 3 && !status; attempt++) {
+            try {
+              const response = await fetch(apiOrigin + '/health', { cache:'no-store', headers:testHeaders, signal:AbortSignal.timeout(12000) });
+              if (response.ok) status = await response.json();
+            } catch { /* νέα προσπάθεια */ }
+            if (!status && attempt < 3) await new Promise(r => setTimeout(r, 1500));
+          }
+          if (!status) {
+            if (testKey) throw new Error();
+            showMessage('Η σύνδεση με την υπηρεσία εγγραφών είναι αργή. Συμπληρώστε τη φόρμα και πατήστε ΕΓΓΡΑΦΗ· αν δεν περάσει, δοκιμάστε από άλλο δίκτυο (π.χ. Wi-Fi).','error');
+            byId('submitBtn').disabled = false;
+            return;
+          }
           if (Number.isFinite(status.serverTime)) { clockOffset = status.serverTime - Date.now(); updateCountdown(); }
           if (testKey) {
             if (!status.testReady) {
