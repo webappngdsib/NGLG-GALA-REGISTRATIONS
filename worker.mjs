@@ -1,10 +1,11 @@
-import { confirmation, morningReport } from './reports.mjs';
+import { morningReport } from './reports.mjs';
 import { validate } from './validate.mjs';
 import { exportRegistrations } from './export-workbook.mjs';
 import { handleAdmin } from './admin.mjs';
 import { dinnerNames } from './dinner-names.mjs';
 import { dinnerSeating } from './seating.mjs';
 import { gmailConfigured, sendGmail } from './gmail.mjs';
+import { deliverConfirmation, retryFailedConfirmations } from './confirm-mail.mjs';
 
 // Public registrations for the December dinner close on 16/12/2026 at 22:30
 // Athens time (EET, UTC+2). The private /admin page can still add entries.
@@ -14,9 +15,14 @@ const athensDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Athens' 
 const mailRecipients = value => (value || '').split(',').map(item => item.trim()).filter(Boolean);
 
 async function sendDailyReport(event, env) {
+  // Stopped on 16/12/2026 at the request of the Grand Secretariat: the morning
+  // report is sent only if DAILY_REPORT_ENABLED=true is set again.
+  if (env.DAILY_REPORT_ENABLED !== 'true') return;
   if (env.REGISTRATIONS_OPEN !== 'true' || !gmailConfigured(env)) return;
   const day = athensDate.format(new Date(event.scheduledTime));
   if (day < '2026-11-20' || day > '2026-12-18' || (env.DAILY_START_DATE && day < env.DAILY_START_DATE)) return;
+  const at = new Date(event.scheduledTime);
+  if (at.getUTCHours() * 60 + at.getUTCMinutes() < 7 * 60 + 30) return;
   const to = mailRecipients(env.DAILY_TO);
   if (!to.length) return;
 
@@ -52,6 +58,8 @@ async function testAccess(request) {
 
 export default {
   async scheduled(event, env) {
+    // Every 10 minutes: resend confirmation emails that failed.
+    await retryFailedConfirmations(env);
     await sendDailyReport(event, env);
   },
 
@@ -139,6 +147,7 @@ export default {
       return json(403, { error: 'Οι δηλώσεις για το δείπνο της 19ης Δεκεμβρίου 2026 έκλεισαν στις 16/12/2026, 22:30.' });
     }
 
+    let registrationId;
     try {
       const row = await env.DB.prepare(`
         INSERT INTO registrations (assembly, mobile, created, payload)
@@ -147,18 +156,12 @@ export default {
         RETURNING id
       `).bind(test ? 'test-' + data.assembly : data.assembly, data.mobile, new Date().toISOString(), JSON.stringify(data)).first();
       if (!row) return json(409, { error: 'DUPLICATE_MOBILE: Υπάρχει ήδη εγγραφή με αυτό το κινητό.' });
+      registrationId = row.id;
     } catch {
       console.error('D1 registration write failed');
       return json(503, { error: 'Η καταχώριση απέτυχε. Δοκιμάστε ξανά.' });
     }
-    let emailSent = false;
-    try {
-      const mail = confirmation(data);
-      if (test) mail.subject = '[ΔΟΚΙΜΗ] ' + mail.subject;
-      emailSent = await sendGmail(env, mail);
-    } catch {
-      console.error('Confirmation Gmail delivery failed');
-    }
+    const emailSent = await deliverConfirmation(env, registrationId, data, { test });
     return json(201, { emailSent });
   }
 };

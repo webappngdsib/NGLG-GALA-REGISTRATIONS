@@ -1,7 +1,8 @@
 import catalog from './public/catalog.json' with { type: 'json' };
 import { confirmation } from './reports.mjs';
 import { validate } from './validate.mjs';
-import { gmailConfigured, sendGmail } from './gmail.mjs';
+import { gmailConfigured } from './gmail.mjs';
+import { deliverConfirmation, confirmationStates } from './confirm-mail.mjs';
 import { provinceReport } from './province-report.mjs';
 import { importOldForm, importPage } from './import-old.mjs';
 
@@ -134,10 +135,9 @@ function rowView(row) {
   return { ...data, id: row.id, assembly: row.assembly, mobile: row.mobile, created: row.created };
 }
 
-async function sendConfirmation(env, data, updated) {
-  if (!gmailConfigured(env)) return false;
+async function sendConfirmation(env, id, data, updated) {
   try {
-    return await sendGmail(env, confirmation(data, { updated }));
+    return await deliverConfirmation(env, id, data, { updated });
   } catch {
     console.error('Admin confirmation Gmail delivery failed');
     return false;
@@ -167,6 +167,11 @@ async function api(request, env, path) {
       if (results.length < 500) break;
       lastId = results.at(-1).id;
     }
+    const mail = await confirmationStates(env);
+    for (const row of rows) {
+      const entry = mail.get(row.id);
+      if (entry) row.mail = { state: entry.state, attempts: entry.attempts, updated: entry.updated };
+    }
     return json(200, { rows, emailReady: gmailConfigured(env), now: new Date().toISOString() });
   }
 
@@ -190,7 +195,7 @@ async function api(request, env, path) {
       return json(503, { error: 'Η καταχώριση απέτυχε. Δοκιμάστε ξανά.' });
     }
     if (!row) return duplicate();
-    const emailSent = body.sendEmail === true ? await sendConfirmation(env, data, false) : false;
+    const emailSent = body.sendEmail === true ? await sendConfirmation(env, row.id, data, false) : false;
     return json(201, { id: row.id, emailSent });
   }
 
@@ -237,7 +242,7 @@ async function api(request, env, path) {
       console.error('Admin D1 update failed');
       return json(503, { error: 'Η αποθήκευση απέτυχε. Δοκιμάστε ξανά.' });
     }
-    const emailSent = body.sendEmail === true ? await sendConfirmation(env, data, true) : false;
+    const emailSent = body.sendEmail === true ? await sendConfirmation(env, id, data, true) : false;
     return json(200, { id, emailSent });
   }
 
@@ -894,6 +899,11 @@ function render() {
     const name = td(part('name'), ' ', part('surname'));
     if (row.source === 'admin') name.append(Object.assign(document.createElement('span'), { className: 'tag', textContent: 'χειροκίνητη' }));
     if (row.updatedAt) name.append(Object.assign(document.createElement('span'), { className: 'tag', textContent: 'τροποποιήθηκε', title: formatDate(row.updatedAt) }));
+    if (row.mail) name.append(Object.assign(document.createElement('span'), {
+      className: row.mail.state === 'sent' ? 'tag' : 'tag changed',
+      textContent: row.mail.state === 'sent' ? '📧 στάλθηκε' : '📧 ΔΕΝ στάλθηκε',
+      title: 'Email επιβεβαίωσης: ' + (row.mail.state === 'sent' ? 'στάλθηκε' : 'απέτυχε, νέα προσπάθεια κάθε 10 λεπτά') + ' · προσπάθειες ' + row.mail.attempts + ' · ' + formatDate(row.mail.updated)
+    }));
     if (Object.hasOwn(original, 'assembly')) name.append(Object.assign(document.createElement('span'), { className: 'tag changed', textContent: 'άλλαξε Συνέλευση', title: 'Αρχικά: ' + (TITLES[original.assembly] || original.assembly) }));
     const partners = td(part('partner', String(row.partner ?? 0)));
     partners.className = 'num';
