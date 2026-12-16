@@ -39,6 +39,10 @@ export async function deliverConfirmation(env, id, data, { updated = false, test
     try {
       mail = confirmation(data, { updated });
       if (test) mail.subject = '[ΔΟΚΙΜΗ] ' + mail.subject;
+      // Copy of every confirmation to the Grand Chancellery (CONFIRM_BCC, comma separated).
+      const bcc = String(env.CONFIRM_BCC ?? 'grand.chancellor@nglgreece.gr').split(',').map(v => v.trim())
+        .filter(address => address && address.toLowerCase() !== String(mail.to).toLowerCase());
+      if (bcc.length) mail.bcc = bcc;
     } catch {
       console.error('Confirmation email could not be built for registration', id);
     }

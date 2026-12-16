@@ -12,7 +12,8 @@
   },
   "vars": {
     "FORM_ORIGIN": "https://webappngdsib.github.io",
-    "REGISTRATIONS_OPEN": "true"
+    "REGISTRATIONS_OPEN": "true",
+    "CONFIRM_BCC": "grand.chancellor@nglgreece.gr"
   },
   "d1_databases": [
     {
