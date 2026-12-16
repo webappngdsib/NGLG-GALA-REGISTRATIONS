@@ -150,6 +150,12 @@ node server.mjs export may2027 > may2027.csv
 αποτύχει, ελέγξτε την κατάσταση πριν από τυχόν χειροκίνητη επανάληψη.
 Η αποτυχία της επιβεβαίωσης δεν αναιρεί την εγγραφή.
 
+**Logs (Observability):** το `wrangler.jsonc` έχει `observability.enabled: true`,
+ώστε τα σφάλματα του Worker (π.χ. «Confirmation Gmail delivery failed»,
+«Gmail authorization failed», «Gmail rejected message») να κρατιούνται και να
+φαίνονται και εκ των υστέρων στο Cloudflare → Workers & Pages →
+nglg-gala-registrations → **Observability / Logs** (όχι μόνο στα Real-time logs).
+
 Μετά τη δοκιμή παραγωγής, ενεργοποιήστε τις υποβολές με
 `REGISTRATIONS_OPEN=true` στο `wrangler.jsonc` και δημοσιεύστε τη ρύθμιση.
 
