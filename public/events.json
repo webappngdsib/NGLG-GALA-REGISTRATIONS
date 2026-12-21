@@ -14,8 +14,14 @@
     "notes": "",
     "subjectFor": "το δείπνο της 19ης Δεκ στην Κέρκυρα",
     "partners": true,
-    "open": false,
-    "closes": "2026-12-16T20:30:00Z"
+    "closes": "2026-12-16T20:30:00Z",
+    "status": "closed",
+    "maxPartners": 5,
+    "meal": false,
+    "mealLabel": "",
+    "askNotes": false,
+    "exportTo": "info@nglgreece.gr",
+    "exportOnClose": false
   },
   {
     "id": "ses2027",
@@ -32,8 +38,14 @@
     "notes": "",
     "subjectFor": "το IV Συνέδριο Εγκατεστημένων Σεβασμίων (23/01/2027)",
     "partners": false,
-    "open": true,
-    "closes": "2027-01-23T08:00:00Z"
+    "closes": "2027-01-20T20:30:00Z",
+    "status": "open",
+    "maxPartners": 0,
+    "meal": true,
+    "mealLabel": "Συμμετοχή στο γεύμα μετά το Συνέδριο",
+    "askNotes": true,
+    "exportTo": "info@nglgreece.gr",
+    "exportOnClose": true
   },
   {
     "id": "may2027",
@@ -50,7 +62,13 @@
     "notes": "",
     "subjectFor": "το δείπνο της 15ης Μαΐου 2027",
     "partners": true,
-    "open": true,
-    "closes": null
+    "closes": null,
+    "status": "open",
+    "maxPartners": 5,
+    "meal": false,
+    "mealLabel": "",
+    "askNotes": true,
+    "exportTo": "info@nglgreece.gr",
+    "exportOnClose": true
   }
 ]

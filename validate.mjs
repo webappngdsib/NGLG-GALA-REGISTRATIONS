@@ -1,8 +1,8 @@
 import catalog from './public/catalog.json' with { type: 'json' };
 import { sanitizeForm_, validateForm_, normalizeRegistrationLodge } from './reports.mjs';
 
-// Ανώτατος αριθμός συνοδών ανά δήλωση (φόρμα, /admin και Worker)
-export const MAX_PARTNERS = 5;
+// Απόλυτο ανώτατο όριο συνοδών· το όριο κάθε εκδήλωσης (maxPartners) ελέγχεται στο reports.mjs.
+export const MAX_PARTNERS = 10;
 
 export function validate(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw) ||
@@ -12,7 +12,7 @@ export function validate(raw) {
   const data = sanitizeForm_(raw);
   validateForm_(data);
   if (raw.partner !== undefined && Number.isSafeInteger(Number(raw.partner)) && Number(raw.partner) > MAX_PARTNERS) {
-    throw new Error(`Οι συνοδοί στο δείπνο είναι έως ${MAX_PARTNERS}.`);
+    throw new Error(`Οι συνοδοί είναι έως ${MAX_PARTNERS}.`);
   }
   if (raw.partner === undefined || !Number.isSafeInteger(Number(raw.partner)) || Number(raw.partner) < 0 ||
       !normalizeRegistrationLodge(data, catalog.lodges)) {

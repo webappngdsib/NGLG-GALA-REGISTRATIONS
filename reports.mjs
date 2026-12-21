@@ -1,7 +1,7 @@
-import { EVENTS, eventById } from './events.mjs';
+import { getEvents, eventById, closesLineFor } from './events.mjs';
 
 // Συμβατότητα με το παλιό server.mjs (Render): τίτλοι από τον κατάλογο εκδηλώσεων.
-const EVENT_DETAILS = Object.freeze(Object.fromEntries(EVENTS.map(e => [e.id, { title: e.title, dinner: e.subjectFor }])));
+const EVENT_DETAILS = Object.freeze(Object.fromEntries(getEvents().map(e => [e.id, { title: e.title, dinner: e.subjectFor }])));
 
 
 const LODGE_NUMBERS = [
@@ -141,7 +141,9 @@ function sanitizeForm_(form) {
     lodge: clean_(form.lodge),
     partner: Math.max(0, parseInt(form.partner, 10) || 0),
     mobile: normalizeMobile_(form.mobile),
-    email: clean_(form.email).toLowerCase()
+    email: clean_(form.email).toLowerCase(),
+    meal: ['ΝΑΙ', 'ΟΧΙ'].includes(clean_(form.meal).toLocaleUpperCase('el')) ? clean_(form.meal).toLocaleUpperCase('el') : '',
+    notes: clean_(form.notes).replace(/\s+/g, ' ').slice(0, 250)
   };
 }
 
@@ -149,6 +151,10 @@ function validateForm_(data) {
   const event = eventById(data.assembly);
   if (!event) throw new Error('Παρακαλούμε επιλέξτε εκδήλωση.');
   if (!event.partners) data.partner = 0;
+  else if (data.partner > event.maxPartners) throw new Error('Οι συνοδοί είναι έως ' + event.maxPartners + '.');
+  if (!event.meal) data.meal = '';
+  else if (!data.meal) throw new Error('Απαντήστε στο «' + event.mealLabel + '».');
+  if (!event.askNotes) data.notes = '';
   ['name','surname','salutation','statusType','office','province','lodge','email'].forEach(key => {
     if (!data[key]) throw new Error('Λείπει το υποχρεωτικό πεδίο: ' + key);
   });
@@ -166,7 +172,7 @@ export function confirmation(data, { updated = false } = {}) {
     ['Ημερομηνία', event.dateLine + (event.time ? ', ώρα ' + event.time : '')],
     ['Τόπος', event.address || event.place],
     ['Ένδυση', event.dress],
-    ['Σημειώσεις', event.notes]
+    ['Πληροφορίες', event.notes]
   ].filter(row => row[1]);
   const rows = [
     ...details,
@@ -175,7 +181,9 @@ export function confirmation(data, { updated = false } = {}) {
     ['Κατάσταση / Αξίωμα', data.statusType + ' - ' + data.office],
     ['Επαρχία / Περιφέρεια', data.province],
     ['Στοά', data.lodge],
-    ...(event.partners ? [['Συνοδοί στο δείπνο', String(data.partner)]] : []),
+    ...(event.partners ? [[dinner ? 'Συνοδοί στο δείπνο' : 'Συνοδοί', String(data.partner)]] : []),
+    ...(event.meal ? [[event.mealLabel, data.meal]] : []),
+    ...(event.askNotes && data.notes ? [['Σημειώσεις', data.notes]] : []),
     ['Κινητό', data.mobile],
     ['Email', data.email]
   ];
