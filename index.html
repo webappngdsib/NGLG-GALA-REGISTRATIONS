@@ -140,7 +140,7 @@
       <h2>Σεβτ. Αδ. Ιωάννης Μπενετάτος — Μέγας Διδάσκαλος</h2>
       <img class="grand-master-photo" src="./public/assets/grand-master.jpg" alt="Σεβτ. Αδ. Ιωάννης Μπενετάτος — Μέγας Διδάσκαλος">
       <div class="assembly-picker">
-        <label for="assembly" data-icon="◆">ΕΠΕΛΕΞΕ ΕΚΔΗΛΩΣΗ</label>
+        <label for="assembly" data-icon="◆">ΕΠΙΛΕΞΕ ΕΚΔΗΛΩΣΗ</label>
         <select id="assembly" name="assembly" form="myForm" required>
           <option value="" selected disabled>-- Φόρτωση εκδηλώσεων… --</option>
         </select>
@@ -264,7 +264,7 @@
       const select = byId('assembly');
       select.innerHTML = '';
       const only = open.length === 1 ? open[0].id : (assemblyConfigs[wanted] ? wanted : '');
-      if (!only) select.add(new Option(open.length ? '-- ΕΠΕΛΕΞΕ ΕΚΔΗΛΩΣΗ --' : 'Δεν υπάρχουν ανοιχτές εκδηλώσεις', '', true, true));
+      if (!only) select.add(new Option(open.length ? '-- ΕΠΙΛΕΞΕ ΕΚΔΗΛΩΣΗ --' : 'Δεν υπάρχουν ανοιχτές εκδηλώσεις', '', true, true));
       select.options[0] && (select.options[0].disabled = true);
       for (const event of open) select.add(new Option(event.title + ' — ' + event.dateLine, event.id, event.id === only, event.id === only));
       updateAssembly();
