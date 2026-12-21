@@ -3,9 +3,8 @@ import catalog from './public/catalog.json' with { type: 'json' };
 // Printable report of one province's dinner registrations: province total,
 // a subtotal per lodge and every Brother with the people he brings.
 
-import { EVENTS } from './events.mjs';
+import { getEvents } from './events.mjs';
 
-const TITLES = Object.fromEntries(EVENTS.map(event => [event.id, event.title]));
 const PROVINCES = [
   ['ΙΟΝΙΩΝ ΝΗΣΩΝ', 'Ιονίων Νήσων'], ['ΑΘΗΝΩΝ', 'Αθηνών'], ['ΠΕΙΡΑΙΩΣ & ΑΙΓΑΙΟΥ', 'Πειραιώς & Αιγαίου'],
   ['ΔΥΤΙΚΗΣ ΕΛΛΑΔΟΣ', 'Δυτικής Ελλάδος'], ['ΚΕΝΤΡΙΚΗΣ & ΒΟΡΕΙΟΥ ΕΛΛΑΔΟΣ', 'Κεντρικής & Βορείου Ελλάδος'],
@@ -30,8 +29,9 @@ function catalogLodges(province) {
 const plural = (count, one, many) => count + ' ' + (count === 1 ? one : many);
 
 export async function provinceReport(env, url, scriptNonce) {
+  const TITLES = Object.fromEntries(getEvents().map(event => [event.id, event.title]));
   const province = PROVINCES.some(([key]) => key === url.searchParams.get('province')) ? url.searchParams.get('province') : 'ΙΟΝΙΩΝ ΝΗΣΩΝ';
-  const assembly = Object.hasOwn(TITLES, url.searchParams.get('assembly')) ? url.searchParams.get('assembly') : 'dec2026';
+  const assembly = Object.hasOwn(TITLES, url.searchParams.get('assembly')) ? url.searchParams.get('assembly') : (Object.keys(TITLES).at(-1) || 'dec2026');
   const provinceName = PROVINCES.find(([key]) => key === province)[1];
   const known = catalogLodges(province);
   const knownLabels = new Set(known.map(item => item.label));
@@ -130,7 +130,7 @@ tfoot td{background:var(--goldbg);font-weight:700;border-top:2px solid var(--gol
 <select name="assembly" aria-label="Συνέλευση">${assemblyOptions}</select><button>Εμφάνιση</button></form>
 <button type="button" id="print">Εκτύπωση / PDF</button></div>
 <main>
-<div class="title"><h1>Επαρχία ${escapeHtml(provinceName)}</h1><h2>Συμμετοχές στο Δείπνο · ${escapeHtml(TITLES[assembly])}</h2>
+<div class="title"><h1>Επαρχία ${escapeHtml(provinceName)}</h1><h2>Συμμετοχές · ${escapeHtml(TITLES[assembly])}</h2>
 <p>Κατάσταση στις ${escapeHtml(generated)}</p></div>
 <div class="totals">
 <div class="total main"><b>${totalPeople}</b><span>Σύνολο ατόμων Επαρχίας</span></div>

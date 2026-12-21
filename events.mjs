@@ -9,6 +9,8 @@ import seed from './public/events.json' with { type: 'json' };
 
 export const KINDS = Object.freeze({ dinner: 'Δείπνο', conference: 'Συνέδριο', meeting: 'Συνέλευση / Συνάντηση', other: 'Άλλη εκδήλωση' });
 export const STATUSES = Object.freeze({ draft: 'Πρόχειρη (δεν φαίνεται)', open: 'Ανοιχτή για δηλώσεις', closed: 'Κλειστή' });
+export const AUDIENCES = Object.freeze({ all: 'Όλοι οι Αδελφοί', activeMasters: 'Μόνο εν ενεργεία Σεβάσμιοι Στοών' });
+export const DEFAULT_AUDIENCE_MESSAGE = 'Η εκδήλωση απευθύνεται στους εν ενεργεία Σεβασμίους των Στοών. Παρακαλούμε επικοινωνήστε με τον Μεγάλο Γραμματέα, Πσεβ. Αδ. Δημήτριο Σκιαδόπουλο, για διευκρινίσεις και τη διευκόλυνσή σας.';
 export const DEFAULT_EXPORT_TO = 'info@nglgreece.gr';
 const ID_RE = /^[a-z0-9-]{3,40}$/;
 const EMAIL_RE = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/;
@@ -62,6 +64,8 @@ export function normalizeEvent(raw) {
     meal, mealLabel: meal ? (text(raw.mealLabel, 120) || 'Συμμετοχή στο γεύμα') : '',
     askNotes: raw.askNotes === undefined ? true : bool(raw.askNotes),
     notesLabel: text(raw.notesLabel, 120) || 'Σημειώσεις (π.χ. διατροφικές ανάγκες, ώρα άφιξης)',
+    audience: raw.audience === 'activeMasters' ? 'activeMasters' : 'all',
+    audienceMessage: raw.audience === 'activeMasters' ? (text(raw.audienceMessage, 400) || DEFAULT_AUDIENCE_MESSAGE) : '',
     status,
     closes: Number.isFinite(closesTime) ? new Date(closesTime).toISOString() : null,
     exportTo, exportOnClose: raw.exportOnClose === undefined ? true : bool(raw.exportOnClose),

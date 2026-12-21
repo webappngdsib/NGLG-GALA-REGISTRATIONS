@@ -143,13 +143,17 @@ function sanitizeForm_(form) {
     mobile: normalizeMobile_(form.mobile),
     email: clean_(form.email).toLowerCase(),
     meal: ['ΝΑΙ', 'ΟΧΙ'].includes(clean_(form.meal).toLocaleUpperCase('el')) ? clean_(form.meal).toLocaleUpperCase('el') : '',
-    notes: clean_(form.notes).replace(/\s+/g, ' ').slice(0, 250)
+    notes: clean_(form.notes).replace(/\s+/g, ' ').slice(0, 250),
+    activeMaster: ['ΝΑΙ', 'ΟΧΙ'].includes(clean_(form.activeMaster).toLocaleUpperCase('el')) ? clean_(form.activeMaster).toLocaleUpperCase('el') : ''
   };
 }
 
 function validateForm_(data) {
   const event = eventById(data.assembly);
   if (!event) throw new Error('Παρακαλούμε επιλέξτε εκδήλωση.');
+  // Εκδηλώσεις μόνο για εν ενεργεία Σεβασμίους (π.χ. Συνέδριο Εγκατεστημένων Σεβασμίων).
+  if (event.audience !== 'activeMasters') delete data.activeMaster;
+  else if (data.activeMaster !== 'ΝΑΙ') throw new Error(event.audienceMessage);
   if (!event.partners) data.partner = 0;
   else if (data.partner > event.maxPartners) throw new Error('Οι συνοδοί είναι έως ' + event.maxPartners + '.');
   if (!event.meal) data.meal = '';
@@ -181,6 +185,7 @@ export function confirmation(data, { updated = false } = {}) {
     ['Κατάσταση / Αξίωμα', data.statusType + ' - ' + data.office],
     ['Επαρχία / Περιφέρεια', data.province],
     ['Στοά', data.lodge],
+    ...(event.audience === 'activeMasters' ? [['Ιδιότητα', 'Εν ενεργεία Σεβάσμιος Στοάς']] : []),
     ...(event.partners ? [[dinner ? 'Συνοδοί στο δείπνο' : 'Συνοδοί', String(data.partner)]] : []),
     ...(event.meal ? [[event.mealLabel, data.meal]] : []),
     ...(event.askNotes && data.notes ? [['Σημειώσεις', data.notes]] : []),

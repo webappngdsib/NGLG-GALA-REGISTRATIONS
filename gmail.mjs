@@ -2,11 +2,14 @@ const sender = 'info@nglgreece.gr';
 const encoder = new TextEncoder();
 
 function base64(value) {
-  const bytes = encoder.encode(value);
+  const bytes = typeof value === 'string' ? encoder.encode(value) : value;
   let binary = '';
-  for (const byte of bytes) binary += String.fromCharCode(byte);
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(binary);
 }
+const wrap = value => base64(value).match(/.{1,76}/g)?.join('\r\n') || '';
+// Συνημμένα: [{ filename (ASCII), type, data: Uint8Array }]
+const safeFilename = name => String(name || 'file').replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 80);
 
 function encodedHeader(value) {
   // Keep each encoded word under the RFC limit without splitting a code point.
@@ -33,6 +36,21 @@ export function gmailConfigured(env) {
   return Boolean(env.GMAIL_CLIENT_ID && env.GMAIL_CLIENT_SECRET && env.GMAIL_REFRESH_TOKEN);
 }
 
+function mimeBody(mail) {
+  const html = ['Content-Type: text/html; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', wrap(mail.html || '')];
+  if (!mail.attachments?.length) return html;
+  const boundary = 'nglg-' + crypto.randomUUID();
+  return [
+    'Content-Type: multipart/mixed; boundary="' + boundary + '"', '',
+    '--' + boundary, ...html,
+    ...mail.attachments.flatMap(file => ['--' + boundary,
+      'Content-Type: ' + (file.type || 'application/octet-stream') + '; name="' + safeFilename(file.filename) + '"',
+      'Content-Disposition: attachment; filename="' + safeFilename(file.filename) + '"',
+      'Content-Transfer-Encoding: base64', '', wrap(file.data)]),
+    '--' + boundary + '--', ''
+  ];
+}
+
 export async function sendGmail(env, mail) {
   if (!gmailConfigured(env)) return false;
   const mime = [
@@ -43,10 +61,7 @@ export async function sendGmail(env, mail) {
     'Reply-To: ' + addresses(env.REPLY_TO || sender),
     'Subject: ' + encodedHeader(mail.subject),
     'MIME-Version: 1.0',
-    'Content-Type: text/html; charset=UTF-8',
-    'Content-Transfer-Encoding: base64',
-    '',
-    base64(mail.html).match(/.{1,76}/g)?.join('\r\n') || ''
+    ...mimeBody(mail)
   ].join('\r\n');
   const tokenResponse = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST',

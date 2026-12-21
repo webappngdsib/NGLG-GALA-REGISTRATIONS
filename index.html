@@ -84,6 +84,8 @@
     .message { display:none; margin-top:18px; padding:14px; border-radius:10px; text-align:center; font-weight:600; }
     .message.success { display:block; background:#e7f6ec; color:#176b35; }
     .message.error { display:block; background:#fdeaea; color:#9b1c1c; }
+    .audience-notice { margin:10px 0 4px; padding:14px 16px; border-radius:10px; background:#fff6e0; color:#6b4a00; border:2px solid #d0aa4f; font-weight:600; line-height:1.5; text-align:center; }
+    textarea { width:100%; box-sizing:border-box; font:inherit; resize:vertical; }
     .confirmation { display:none; position:fixed; inset:0; z-index:20; padding:20px; place-items:center; background:#001226cc; backdrop-filter:blur(7px); }
     .confirmation.open { display:grid; }
     .confirmation-card { position:relative; width:min(620px,100%); max-height:90vh; overflow:auto; padding:38px; border:2px solid var(--gold);
@@ -150,6 +152,9 @@
       <a class="website" href="https://www.nglgreece.org" target="_blank" rel="noopener">www.nglgreece.org</a>
     </header>
     <form id="myForm">
+      <label for="activeMaster" id="activeMaster-label" data-icon="🔨" hidden>Είστε εν ενεργεία Σεβάσμιος Στοάς;</label>
+      <select id="activeMaster" name="activeMaster" hidden disabled><option value="" selected disabled>-- Επιλέξτε --</option><option value="ΝΑΙ">ΝΑΙ, είμαι εν ενεργεία Σεβάσμιος</option><option value="ΟΧΙ">ΟΧΙ</option></select>
+      <div id="audience-notice" class="audience-notice" role="alert" hidden></div>
       <label for="fn" data-icon="✦">Όνομα</label><input type="text" id="fn" name="name" required>
       <label for="ln" data-icon="✧">Επώνυμο</label><input type="text" id="ln" name="surname" required>
       <label for="salutation" data-icon="🔨">Προσφώνηση</label>
@@ -172,11 +177,15 @@
       </select>
       <label for="lodge" data-icon="△">Στοά</label><select id="lodge" name="lodge" required><option value="">-- Πρώτα επιλέξτε Επαρχία --</option></select>
       <label for="partner" id="partner-label" data-icon="♙">Αριθμός συνοδών στο δείπνο</label><input id="partner" type="number" name="partner" min="0" max="5" step="1" value="0" required>
+      <label for="meal" id="meal-label" data-icon="🍽" hidden>Συμμετοχή στο γεύμα</label>
+      <select id="meal" name="meal" hidden disabled><option value="" selected disabled>-- Επιλέξτε --</option><option value="ΝΑΙ">ΝΑΙ</option><option value="ΟΧΙ">ΟΧΙ</option></select>
       <label for="mobile" data-icon="☎">Κινητό τηλέφωνο</label><input id="mobile" type="tel" name="mobile" inputmode="tel" placeholder="6951087654" required>
       <label for="email" data-icon="✉">Email δηλωμένο στη Στοά σας</label><input id="email" type="email" name="email" placeholder="name@example.com" required>
+      <label for="notes" id="notes-label" data-icon="✎" hidden>Σημειώσεις</label>
+      <textarea id="notes" name="notes" rows="2" maxlength="250" hidden disabled placeholder="Προαιρετικά"></textarea>
       <button type="submit" id="submitBtn" disabled>ΕΓΓΡΑΦΗ</button><div id="message" class="message" role="status"></div>
       <noscript>Η φόρμα χρειάζεται ενεργοποιημένη JavaScript.</noscript>
-      <p class="build-version">BUILD NGLG-7S-R9</p>
+      <p class="build-version">BUILD NGLG-7S-R11</p>
     </form>
   </main>
   <section id="confirmation" class="confirmation" aria-modal="true" role="dialog">
@@ -251,14 +260,26 @@
       if (!response.ok) throw new Error(payload.error || 'Η υποβολή απέτυχε. Δοκιμάστε ξανά.');
       return payload;
     }
-    // Οι εκδηλώσεις έρχονται από το public/events.json (ίδιο αρχείο με τον Worker).
-    // ?event=<κωδικός> στη διεύθυνση προεπιλέγει μία εκδήλωση (σύνδεσμος ανά εκδήλωση).
+    // Οι εκδηλώσεις έρχονται από τη βάση του Worker (/api/events, διαχείριση στο /admin/events)·
+    // αν δεν απαντήσει, από το public/events.json. ?event=<κωδικός> προεπιλέγει μία εκδήλωση.
     let assemblyConfigs = {};
-    const isOpenEvent = event => event.open && (!event.closes || Date.now() < Date.parse(event.closes));
-    async function loadEvents() {
+    const isOpenEvent = event => (event.status ? event.status==='open' : event.open) && (!event.closes || Date.now() < Date.parse(event.closes));
+    async function fetchEvents() {
+      if (apiOrigin) {
+        try {
+          const response = await fetch(apiOrigin + '/api/events', { cache:'no-store', signal:AbortSignal.timeout(10000) });
+          if (response.ok) return (await response.json()).events;
+        } catch { /* εφεδρικά το αρχείο */ }
+      }
       const response = await fetch('./public/events.json', { cache:'no-store' });
       if (!response.ok) throw new Error();
-      const open = (await response.json()).filter(isOpenEvent);
+      return response.json();
+    }
+    const closesText = iso => { const t=Date.parse(iso||''); if (!Number.isFinite(t)) return '';
+      const s=new Intl.DateTimeFormat('el-GR',{timeZone:'Europe/Athens',weekday:'long',day:'numeric',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(t)).replace(/,(?=[^,]*,)/,'');
+      return s.charAt(0).toLocaleUpperCase('el')+s.slice(1); };
+    async function loadEvents() {
+      const open = (await fetchEvents()).filter(isOpenEvent);
       assemblyConfigs = Object.fromEntries(open.map(event => [event.id, event]));
       const wanted = new URLSearchParams(location.search).get('event');
       const select = byId('assembly');
@@ -301,7 +322,8 @@
           if (!status) {
             if (testKey) throw new Error();
             showMessage('Η σύνδεση με την υπηρεσία εγγραφών είναι αργή. Συμπληρώστε τη φόρμα και πατήστε ΕΓΓΡΑΦΗ· αν δεν περάσει, δοκιμάστε από άλλο δίκτυο (π.χ. Wi-Fi).','error');
-            byId('submitBtn').disabled = false;
+            formReady = true;
+            byId('submitBtn').disabled = audienceBlocked;
             return;
           }
           if (testKey) {
@@ -325,20 +347,47 @@
           return;
         }
       }
-      byId('submitBtn').disabled = false;
+      formReady = true;
+      byId('submitBtn').disabled = audienceBlocked;
     }
+    let formReady = false;
     function checkSalutationStyle() { byId('salutation').classList.toggle('gold-salutation',byId('salutation').value==='Σεβασμιότατε'); }
     function updateAssembly() {
       const select=byId('assembly');
       const config=assemblyConfigs[select.value];
       byId('event-line').textContent=config?config.subtitle:'Επιλέξτε εκδήλωση';
-      const info=config?[['Ημερομηνία',config.dateLine],['Ώρα',config.time],['Τόπος',config.address||config.place],['Ένδυση',config.dress],['Σημειώσεις',config.notes]].filter(row=>row[1]):[];
+      const info=config?[['Ημερομηνία',config.dateLine],['Ώρα',config.time],['Τόπος',config.address||config.place],['Ένδυση',config.dress],['Πληροφορίες',config.notes],['Δηλώσεις έως',config.closesLine||closesText(config.closes)]].filter(row=>row[1]):[];
       byId('event-info').innerHTML=info.map(row=>'<dt>'+escapeHtml(row[0])+'</dt><dd>'+escapeHtml(row[1])+'</dd>').join('');
       byId('event-info').hidden=!info.length;
       const partners=!config||config.partners;
       byId('partner-label').hidden=!partners; byId('partner').hidden=!partners;
       if (!partners) byId('partner').value='0';
+      const maxPartners=config&&config.partners?(config.maxPartners||5):5;
+      byId('partner').max=String(maxPartners);
+      if (Number(byId('partner').value)>maxPartners) byId('partner').value=String(maxPartners);
+      byId('partner-label').textContent=(config&&config.kind!=='dinner'?'Αριθμός συνοδών':'Αριθμός συνοδών στο δείπνο')+' (έως '+maxPartners+')';
+      toggleField('meal',Boolean(config&&config.meal),config&&config.mealLabel);
+      toggleField('notes',Boolean(config&&config.askNotes!==false),config&&config.notesLabel);
+      toggleField('activeMaster',Boolean(config&&config.audience==='activeMasters'));
+      updateAudience();
       markCompleted(select);
+    }
+    function toggleField(id,show,label) {
+      const field=byId(id); field.hidden=!show; field.disabled=!show; field.required=show&&id!=='notes';
+      byId(id+'-label').hidden=!show;
+      if (label) byId(id+'-label').textContent=label;
+      if (!show) field.value='';
+    }
+    // Εκδηλώσεις μόνο για εν ενεργεία Σεβασμίους: με «ΟΧΙ» εμφανίζεται η ανακοίνωση και η ΕΓΓΡΑΦΗ κλειδώνει.
+    let audienceBlocked=false;
+    function updateAudience() {
+      const config=assemblyConfigs[byId('assembly').value];
+      const blocked=Boolean(config&&config.audience==='activeMasters'&&byId('activeMaster').value==='ΟΧΙ');
+      const notice=byId('audience-notice');
+      notice.textContent=blocked?config.audienceMessage:'';
+      notice.hidden=!blocked;
+      if (blocked!==audienceBlocked && formReady) byId('submitBtn').disabled=blocked;
+      audienceBlocked=blocked;
     }
     function markCompleted(element) {
       const complete=element.value!==''&&element.checkValidity();
@@ -392,7 +441,8 @@
       const assembly=assemblyConfigs[data.assembly]||{title:data.assembly||''};
       const rows=[[assembly.kind==='dinner'?'Μεγάλη Συνέλευση':'Εκδήλωση',assembly.title],['Ημερομηνία',[assembly.dateLine,assembly.time].filter(Boolean).join(', ώρα ')],['Τόπος',assembly.address||assembly.place],
         ['Αξίωμα',data.statusType+' — '+data.office],['Επαρχία',data.province],['Στοά',data.lodge],
-        ...(assembly.partners===false?[]:[['Συνοδοί στο δείπνο',data.partner]]),['Κινητό',data.mobile],['Email',data.email]].filter(row=>row[1]!==''&&row[1]!=null);
+        ...(assembly.partners===false?[]:[[assembly.kind==='dinner'?'Συνοδοί στο δείπνο':'Συνοδοί',data.partner]]),...(assembly.meal?[[assembly.mealLabel||'Γεύμα',data.meal]]:[]),['Κινητό',data.mobile],['Email',data.email],...(data.notes?[['Σημειώσεις',data.notes]]:[])].filter(row=>row[1]!==''&&row[1]!=null);
+      document.querySelector('.dinner-only-warning').hidden=assembly.kind!=='dinner';
       byId('confirmation-details').innerHTML=rows.map(row=>'<dt>'+escapeHtml(row[0])+'</dt><dd>'+escapeHtml(row[1])+'</dd>').join('');
       byId('confirmation').classList.add('open');
     }
@@ -456,6 +506,7 @@
     function submitForm(event) {
       event.preventDefault();
       if (byId('submitBtn').disabled) return;
+      updateAudience(); if (audienceBlocked) { byId('audience-notice').scrollIntoView({behavior:'smooth',block:'center'}); return; }
       if (!byId('myForm').checkValidity()) { byId('myForm').reportValidity(); return; }
       openEmailCheck();
     }
@@ -471,6 +522,7 @@
     }
     byId('fn').addEventListener('input',updateSubmitButton); byId('ln').addEventListener('input',updateSubmitButton);
     byId('assembly').addEventListener('change',updateAssembly);
+    byId('activeMaster').addEventListener('change',updateAudience);
     byId('salutation').addEventListener('change',()=>{updateSubmitButton();checkSalutationStyle();});
     byId('statusType').addEventListener('change',updateOfficeList); byId('province').addEventListener('change',filterLodges);
     byId('lodge').addEventListener('change',selectLodgeProvince);

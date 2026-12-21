@@ -5,7 +5,8 @@ import { gmailConfigured } from './gmail.mjs';
 import { deliverConfirmation, confirmationStates } from './confirm-mail.mjs';
 import { provinceReport } from './province-report.mjs';
 import { importOldForm, importPage } from './import-old.mjs';
-import { EVENTS, EVENT_IDS, EVENT_SQL_LIST } from './events.mjs';
+import { getEvents, eventIds, eventSqlList } from './events.mjs';
+import { eventsApi, eventsPage } from './admin-events.mjs';
 
 // Private management page for registrations. Access uses the same secret as
 // /export (EXPORT_ACCESS_KEY). After sign-in a signed, HttpOnly cookie keeps
@@ -17,8 +18,7 @@ const SESSION_SECONDS = 8 * 60 * 60;
 // that entered the key once keeps access to it for a year (until the key changes).
 const REPORT_COOKIE = '__Host-nglg_report';
 const REPORT_SECONDS = 365 * 24 * 60 * 60;
-const ASSEMBLIES = EVENT_IDS;
-const TRACKED_FIELDS = ['assembly', 'name', 'surname', 'salutation', 'statusType', 'office', 'province', 'lodge', 'partner', 'mobile', 'email'];
+const TRACKED_FIELDS = ['assembly', 'name', 'surname', 'salutation', 'statusType', 'office', 'province', 'lodge', 'partner', 'meal', 'notes', 'mobile', 'email'];
 const encoder = new TextEncoder();
 
 const securityHeaders = {
@@ -77,7 +77,7 @@ const sessionCookie = (value, maxAge, name = COOKIE, sameSite = 'Strict') =>
 const reportAccess = async (request, env) =>
   await validSession(request, env, 'report', REPORT_COOKIE) || await validSession(request, env);
 // Only return to pages of this site after sign-in.
-const safeNext = value => typeof value === 'string' && /^\/admin(\/report)?(\?[^#]*)?$/.test(value) ? value : '/admin';
+const safeNext = value => typeof value === 'string' && /^\/admin(\/report|\/events)?(\?[^#]*)?$/.test(value) ? value : '/admin';
 
 function nonce() {
   return btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));
@@ -108,7 +108,7 @@ main{max-width:28rem;margin:8vh auto;background:#fff;padding:1.5rem;border-radiu
 h1{font-size:1.4rem;margin-top:0}label,input,button{display:block}input,button{box-sizing:border-box;width:100%;font:inherit;padding:.7rem;margin-top:.5rem}
 input{border:1px solid #9fb0c8;border-radius:.3rem}button{color:#fff;background:#123f78;border:0;border-radius:.3rem;cursor:pointer;margin-top:1rem}
 p[role]{color:#942b1f;font-weight:600}.info{background:#eef4fc;border-left:4px solid #123f78;padding:.6rem .8rem}</style>
-<main><h1>Διαχείριση εγγραφών δείπνου</h1>
+<main><h1>Διαχείριση εγγραφών ΕΜΣΤΕ</h1>
 ${message ? (info ? '<p class="info">' : '<p role="alert">') + escapeHtml(message) + '</p>' : ''}
 <form method="post" action="/admin/login"><input type="hidden" name="next" value="${escapeHtml(next)}"><label for="key">Κλειδί πρόσβασης</label>
 <input id="key" name="key" type="password" autocomplete="current-password" required maxlength="256" autofocus>
@@ -156,13 +156,14 @@ async function api(request, env, path) {
   if (!await validSession(request, env)) return json(401, { error: 'Η σύνδεση έληξε. Συνδεθείτε ξανά.' });
 
   if (path === '/admin/api/import' && request.method === 'POST') return importOldForm(request, env, json);
+  if (path === '/admin/api/events' || path.startsWith('/admin/api/events/')) return eventsApi(request, env, path, json);
 
   if (path === '/admin/api/registrations' && request.method === 'GET') {
     const rows = [];
     let lastId = 0;
     for (;;) {
       const { results } = await env.DB.prepare(
-        `SELECT id, assembly, mobile, created, payload FROM registrations WHERE id > ? AND assembly IN (${EVENT_SQL_LIST}) ORDER BY id LIMIT 500`
+        `SELECT id, assembly, mobile, created, payload FROM registrations WHERE id > ? AND assembly IN (${eventSqlList()}) ORDER BY id LIMIT 500`
       ).bind(lastId).all();
       rows.push(...results.map(rowView));
       if (results.length < 500) break;
@@ -204,7 +205,7 @@ async function api(request, env, path) {
   if (!match) return json(404, { error: 'Δεν βρέθηκε.' });
   const id = Number(match[1]);
   const existing = await env.DB.prepare(
-    `SELECT id, payload FROM registrations WHERE id = ? AND assembly IN (${EVENT_SQL_LIST})`
+    `SELECT id, payload FROM registrations WHERE id = ? AND assembly IN (${eventSqlList()})`
   ).bind(id).first();
   if (!existing) return json(404, { error: 'Η εγγραφή δεν υπάρχει πλέον. Ανανεώστε τη λίστα.' });
 
@@ -248,7 +249,16 @@ async function api(request, env, path) {
   }
 
   if (request.method === 'DELETE') {
-    await env.DB.prepare('DELETE FROM registrations WHERE id = ?').bind(id).run();
+    // Καμία εγγραφή δεν χάνεται: πριν τη διαγραφή αντιγράφεται στο αρχείο
+    // deleted_registrations (επαναφορά μόνο από τη βάση, αν χρειαστεί).
+    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS deleted_registrations (
+      id INTEGER PRIMARY KEY, assembly TEXT NOT NULL, mobile TEXT NOT NULL, created TEXT NOT NULL,
+      payload TEXT NOT NULL, deleted TEXT NOT NULL)`).run();
+    await env.DB.batch([
+      env.DB.prepare(`INSERT OR REPLACE INTO deleted_registrations (id, assembly, mobile, created, payload, deleted)
+        SELECT id, assembly, mobile, created, payload, ? FROM registrations WHERE id = ?`).bind(new Date().toISOString(), id),
+      env.DB.prepare('DELETE FROM registrations WHERE id = ?').bind(id)
+    ]);
     return json(200, { id });
   }
 
@@ -308,6 +318,12 @@ export async function handleAdmin(request, env) {
     return html(200, importPage(scriptNonce), scriptNonce);
   }
 
+  if (path === '/admin/events' && request.method === 'GET') {
+    if (!await validSession(request, env)) return loginPage(200, '', '/admin/events');
+    const scriptNonce = nonce();
+    return html(200, eventsPage(scriptNonce), scriptNonce);
+  }
+
   if (path === '/admin' && request.method === 'GET') {
     if (!await validSession(request, env)) return loginPage(200);
     const scriptNonce = nonce();
@@ -353,8 +369,8 @@ const SALUTATIONS = ['Σεβασμιότατε', 'Πανσεβάσμιε', 'Λί
 const embed = value => JSON.stringify(value).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
 
 function appPage(scriptNonce) {
-  const config = { lodges: catalog.lodges, offices: OFFICES, provinces: PROVINCES, salutations: SALUTATIONS, assemblies: ASSEMBLIES,
-    titles: Object.fromEntries(EVENTS.map(event => [event.id, event.short])) };
+  const config = { lodges: catalog.lodges, offices: OFFICES, provinces: PROVINCES, salutations: SALUTATIONS, assemblies: eventIds(),
+    titles: Object.fromEntries(getEvents().map(event => [event.id, event.short])) };
   return `<!doctype html><html lang="el"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Διαχείριση εγγραφών</title>
 <style>
@@ -418,10 +434,11 @@ dialog h2{grid-column:1/-1;margin:0 0 .3rem;font-size:1.15rem}
 #toast.show{opacity:1}#toast.error{background:var(--danger)}
 @media (max-width:640px){dialog form{grid-template-columns:1fr}header h1{flex-basis:100%}}
 </style></head><body>
-<header><h1>Διαχείριση εγγραφών δείπνου ΕΜΣΤΕ</h1>
+<header><h1>Διαχείριση εγγραφών ΕΜΣΤΕ</h1>
 <button class="light" id="add">+ Νέα εγγραφή</button>
 <button class="ghost" id="refresh">Ανανέωση</button>
 <a class="btn ghost" href="/admin/report?province=%CE%99%CE%9F%CE%9D%CE%99%CE%A9%CE%9D%20%CE%9D%CE%97%CE%A3%CE%A9%CE%9D">Αναφορά Επαρχίας</a>
+<a class="btn light" href="/admin/events">Εκδηλώσεις</a>
 <a class="btn ghost" href="/admin/import">Εισαγωγή από παλιά φόρμα</a>
 <a class="btn ghost" href="/export">Λήψη Excel</a>
 <form method="post" action="/admin/logout"><button class="ghost">Αποσύνδεση</button></form></header>
@@ -442,7 +459,7 @@ placeholder="Βρες Αδελφό: επώνυμο, όνομα ή κινητό (
 <dialog id="dialog"><form id="form" novalidate>
 <h2 id="form-title">Νέα εγγραφή</h2>
 <label class="field full">Εκδήλωση<select name="assembly" required>
-${EVENTS.map(event => `<option value="${event.id}">${escapeHtml(event.title + ' — ' + event.dateLine)}</option>`).join('')}</select></label>
+${getEvents().map(event => `<option value="${event.id}">${escapeHtml(event.title + ' — ' + event.dateLine)}</option>`).join('')}</select></label>
 <label class="field">Όνομα<input name="name" required maxlength="120"></label>
 <label class="field">Επώνυμο<input name="surname" required maxlength="120"></label>
 <label class="field">Προσφώνηση<select name="salutation" required></select></label>
@@ -450,9 +467,11 @@ ${EVENTS.map(event => `<option value="${event.id}">${escapeHtml(event.title + ' 
 <label class="field full">Βαθμός / Αξίωμα<select name="office" required></select></label>
 <label class="field">Επαρχία / Περιφέρεια<select name="province" required></select></label>
 <label class="field">Στοά<select name="lodge" required></select></label>
-<label class="field">Συνοδοί<input name="partner" type="number" min="0" max="5" step="1" value="0" required></label>
+<label class="field">Συνοδοί<input name="partner" type="number" min="0" max="10" step="1" value="0" required></label>
+<label class="field">Γεύμα<select name="meal"><option value="">— (δεν αφορά)</option><option>ΝΑΙ</option><option>ΟΧΙ</option></select></label>
 <label class="field">Κινητό<input name="mobile" type="tel" inputmode="tel" required maxlength="20" placeholder="69XXXXXXXX"></label>
 <label class="field full">Email<input name="email" type="email" required maxlength="200"></label>
+<label class="field full">Σημειώσεις<input name="notes" maxlength="250" placeholder="π.χ. διατροφικές ανάγκες"></label>
 <label class="check"><input type="checkbox" name="sendEmail" checked><span id="send-label">Αποστολή email επιβεβαίωσης στον Αδελφό</span></label>
 <p class="form-error" id="form-error" role="alert"></p>
 <div class="form-actions"><button type="button" class="outline" id="cancel">Ακύρωση</button><button class="primary" id="save">Αποθήκευση</button></div>
@@ -463,7 +482,7 @@ const CONFIG = ${embed(config)};
 const TITLES = CONFIG.titles;
 const COLUMNS = [
   ['created', 'Ημερομηνία'], ['surname', 'Ονοματεπώνυμο'], ['salutation', 'Προσφώνηση'], ['office', 'Αξίωμα'],
-  ['province', 'Επαρχία'], ['lodge', 'Στοά'], ['partner', 'Συνοδοί'], ['mobile', 'Κινητό'], ['email', 'Email']
+  ['province', 'Επαρχία'], ['lodge', 'Στοά'], ['partner', 'Συνοδοί'], ['meal', 'Γεύμα'], ['mobile', 'Κινητό'], ['email', 'Email'], ['notes', 'Σημειώσεις']
 ];
 const $ = id => document.getElementById(id);
 const form = $('form');
@@ -672,7 +691,7 @@ function openForm(row) {
   const data = row || { assembly: state.tab, partner: 0, lodge: state.lodge || '',
     province: lodgeRow?.province || lodgeItem?.registrationProvince || lodgeItem?.province || '' };
   F.assembly.value = data.assembly || state.tab;
-  for (const key of ['name', 'surname', 'mobile', 'email']) F[key].value = data[key] || '';
+  for (const key of ['name', 'surname', 'mobile', 'email', 'meal', 'notes']) F[key].value = data[key] || '';
   F.partner.value = data.partner ?? 0;
   fillSelect(F.salutation, CONFIG.salutations, data.salutation, '-- Επιλέξτε --');
   fillSelect(F.statusType, Object.keys(CONFIG.offices), data.statusType, '-- Επιλέξτε --');
@@ -706,7 +725,7 @@ form.addEventListener('submit', async event => {
   const missing = [...form.elements].find(element => element.required && !String(element.value).trim());
   if (missing) { $('form-error').textContent = 'Συμπληρώστε όλα τα πεδία.'; missing.focus(); return; }
   const data = {};
-  for (const key of ['assembly', 'name', 'surname', 'salutation', 'statusType', 'office', 'province', 'lodge', 'partner', 'mobile', 'email']) {
+  for (const key of ['assembly', 'name', 'surname', 'salutation', 'statusType', 'office', 'province', 'lodge', 'partner', 'meal', 'notes', 'mobile', 'email']) {
     data[key] = key === 'partner' ? Number(F.partner.value) : F[key].value.trim();
   }
   const sendEmail = F.sendEmail.checked && !F.sendEmail.disabled;
@@ -911,7 +930,7 @@ function render() {
     partners.className = 'num';
     tr.append(cell(formatDate(row.created)), name, td(part('salutation')),
       td(part('office', [row.statusType, row.office].filter(Boolean).join(' - '), ['statusType'])), td(part('province')), td(lodgeButton(row, part('lodge'))),
-      partners, td(part('mobile')), td(part('email')));
+      partners, td(part('meal')), td(part('mobile')), td(part('email')), td(part('notes')));
     const actions = cell('', 'actions');
     const edit = Object.assign(document.createElement('button'), { className: 'outline', type: 'button', textContent: 'Επεξεργασία' });
     edit.addEventListener('click', () => openForm(row));

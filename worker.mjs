@@ -6,10 +6,12 @@ import { dinnerNames } from './dinner-names.mjs';
 import { dinnerSeating } from './seating.mjs';
 import { gmailConfigured, sendGmail } from './gmail.mjs';
 import { deliverConfirmation, retryFailedConfirmations } from './confirm-mail.mjs';
-import { EVENTS, EVENT_SQL_LIST, eventById, isOpen } from './events.mjs';
+import { getEvents, eventSqlList, eventById, isOpen, publicEvent, refreshEvents } from './events.mjs';
+import { autoExportClosedEvents } from './event-mail.mjs';
 import { backupDatabase } from './backup.mjs';
 
-// Each event in public/events.json has its own open flag and closing time
+// Events live in the D1 table «events» (managed at /admin/events; seeded from
+// public/events.json). Each has a status (draft/open/closed) and a deadline
 // ("closes", UTC). The private /admin page can still add entries after that.
 
 const athensDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Athens' });
@@ -60,12 +62,15 @@ async function testAccess(request) {
 export default {
   async scheduled(event, env) {
     // Every 10 minutes: resend confirmation emails that failed.
+    await refreshEvents(env);
     await retryFailedConfirmations(env);
+    await autoExportClosedEvents(env);
     await sendDailyReport(event, env);
   },
 
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
+    await refreshEvents(env);
     if (pathname === '/export') return exportRegistrations(request, env);
     if (pathname === '/backup') return backupDatabase(request, env);
     if (pathname === '/admin' || pathname.startsWith('/admin/')) return handleAdmin(request, env);
@@ -80,7 +85,7 @@ export default {
     if (allowedOrigin) headers['Access-Control-Allow-Origin'] = env.FORM_ORIGIN;
     const json = (status, value) => Response.json(value, { status, headers });
 
-    if (request.method === 'OPTIONS' && allowedOrigin && ['/health', '/api/registrations', '/api/stats'].includes(pathname)) {
+    if (request.method === 'OPTIONS' && allowedOrigin && ['/health', '/api/registrations', '/api/stats', '/api/events'].includes(pathname)) {
       return new Response(null, { status: 204, headers: {
         ...headers,
         'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
@@ -91,7 +96,7 @@ export default {
     if (request.method === 'GET' && pathname === '/health') {
       try {
         await env.DB.prepare('SELECT 1 AS ready FROM registrations LIMIT 1').first();
-        return json(200, { ok: true, registrationsOpen: env.REGISTRATIONS_OPEN === 'true', serverTime: Date.now(), events: EVENTS.filter(event => isOpen(event)).map(event => event.id), ...(test ? { testReady: gmailConfigured(env) } : {}) });
+        return json(200, { ok: true, registrationsOpen: env.REGISTRATIONS_OPEN === 'true', serverTime: Date.now(), events: getEvents().filter(event => isOpen(event)).map(event => event.id), ...(test ? { testReady: gmailConfigured(env) } : {}) });
       } catch {
         return json(503, { ok: false });
       }
@@ -104,10 +109,10 @@ export default {
         const { results } = await env.DB.prepare(`
           SELECT assembly, COUNT(*) AS registrations,
                  COALESCE(SUM(MAX(0, CAST(COALESCE(json_extract(payload, '$.partner'), 0) AS INTEGER))), 0) AS partners
-          FROM registrations WHERE assembly IN (${EVENT_SQL_LIST}) GROUP BY assembly
+          FROM registrations WHERE assembly IN (${eventSqlList()}) GROUP BY assembly
         `).all();
         const stats = {};
-        for (const { id: key } of EVENTS) {
+        for (const { id: key } of getEvents()) {
           const row = results.find(item => item.assembly === key) || {};
           const registrations = Number(row.registrations) || 0;
           const partners = Number(row.partners) || 0;
@@ -117,6 +122,12 @@ export default {
       } catch {
         return json(503, { ok: false });
       }
+    }
+    // Public list for the form: everything except drafts and private fields.
+    if (pathname === '/api/events') {
+      if (request.method !== 'GET') return json(405, { error: 'Μη επιτρεπτή μέθοδος.' });
+      return Response.json({ ok: true, events: getEvents().filter(event => event.status !== 'draft').map(publicEvent) },
+        { headers: { ...headers, 'Cache-Control': 'public, max-age=60' } });
     }
     if (pathname !== '/api/registrations') return json(404, { error: 'Η σελίδα δεν βρέθηκε.' });
     if (!allowedOrigin) return json(403, { error: 'Η προέλευση της φόρμας δεν επιτρέπεται.' });
@@ -146,7 +157,7 @@ export default {
       return json(400, { error: error instanceof SyntaxError ? 'Μη έγκυρη δήλωση.' : error.message });
     }
     if (!test && !isOpen(eventById(data.assembly))) {
-      return json(403, { error: 'Οι δηλώσεις για «' + eventById(data.assembly).title + '» έχουν κλείσει.' });
+      return json(403, { error: 'Οι δηλώσεις για «' + (eventById(data.assembly)?.title || data.assembly) + '» έχουν κλείσει.' });
     }
 
     let registrationId;
