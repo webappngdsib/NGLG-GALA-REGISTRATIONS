@@ -1,9 +1,9 @@
 import { strToU8, zipSync } from 'fflate';
 
-const sheets = [
-  { key: 'dec2026', title: 'DEC 2026' },
-  { key: 'may2027', title: 'MAY 2027' }
-];
+import { EVENTS, EVENT_SQL_LIST } from './events.mjs';
+
+// Μία καρτέλα ανά εκδήλωση του καταλόγου (public/events.json).
+const sheets = EVENTS.map(event => ({ key: event.id, title: event.short.replace(/[\[\]:*?\/\\]/g, ' ').slice(0, 31) }));
 const columns = ['Ημερομηνία εγγραφής', 'Όνομα', 'Επώνυμο', 'Προσφώνηση', 'Κατάσταση / Αξίωμα',
   'Επαρχία / Περιφέρεια', 'Στοά', 'Συνοδοί', 'Κινητό', 'Email'];
 const xml = value => String(value ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '')
@@ -91,7 +91,7 @@ export async function exportRegistrations(request, env) {
     let lastId = 0;
     for (;;) {
       const { results } = await env.DB.prepare(
-        "SELECT id, assembly, mobile, created, payload FROM registrations WHERE id > ? AND assembly IN ('dec2026', 'may2027') ORDER BY id LIMIT 500"
+        `SELECT id, assembly, mobile, created, payload FROM registrations WHERE id > ? AND assembly IN (${EVENT_SQL_LIST}) ORDER BY id LIMIT 500`
       ).bind(lastId).all();
       rows.push(...results);
       if (results.length < 500) break;

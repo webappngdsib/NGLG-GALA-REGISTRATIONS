@@ -6,10 +6,10 @@ import { dinnerNames } from './dinner-names.mjs';
 import { dinnerSeating } from './seating.mjs';
 import { gmailConfigured, sendGmail } from './gmail.mjs';
 import { deliverConfirmation, retryFailedConfirmations } from './confirm-mail.mjs';
+import { EVENTS, EVENT_SQL_LIST, eventById, isOpen } from './events.mjs';
 
-// Public registrations for the December dinner close on 16/12/2026 at 22:30
-// Athens time (EET, UTC+2). The private /admin page can still add entries.
-const DEC_DEADLINE = Date.parse('2026-12-16T20:30:00Z');
+// Each event in public/events.json has its own open flag and closing time
+// ("closes", UTC). The private /admin page can still add entries after that.
 
 const athensDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Athens' });
 const mailRecipients = value => (value || '').split(',').map(item => item.trim()).filter(Boolean);
@@ -89,7 +89,7 @@ export default {
     if (request.method === 'GET' && pathname === '/health') {
       try {
         await env.DB.prepare('SELECT 1 AS ready FROM registrations LIMIT 1').first();
-        return json(200, { ok: true, registrationsOpen: env.REGISTRATIONS_OPEN === 'true', serverTime: Date.now(), decDeadline: DEC_DEADLINE, ...(test ? { testReady: gmailConfigured(env) } : {}) });
+        return json(200, { ok: true, registrationsOpen: env.REGISTRATIONS_OPEN === 'true', serverTime: Date.now(), events: EVENTS.filter(event => isOpen(event)).map(event => event.id), ...(test ? { testReady: gmailConfigured(env) } : {}) });
       } catch {
         return json(503, { ok: false });
       }
@@ -102,10 +102,10 @@ export default {
         const { results } = await env.DB.prepare(`
           SELECT assembly, COUNT(*) AS registrations,
                  COALESCE(SUM(MAX(0, CAST(COALESCE(json_extract(payload, '$.partner'), 0) AS INTEGER))), 0) AS partners
-          FROM registrations WHERE assembly IN ('dec2026', 'may2027') GROUP BY assembly
+          FROM registrations WHERE assembly IN (${EVENT_SQL_LIST}) GROUP BY assembly
         `).all();
         const stats = {};
-        for (const key of ['dec2026', 'may2027']) {
+        for (const { id: key } of EVENTS) {
           const row = results.find(item => item.assembly === key) || {};
           const registrations = Number(row.registrations) || 0;
           const partners = Number(row.partners) || 0;
@@ -143,8 +143,8 @@ export default {
     } catch (error) {
       return json(400, { error: error instanceof SyntaxError ? 'Μη έγκυρη δήλωση.' : error.message });
     }
-    if (!test && data.assembly === 'dec2026' && Date.now() >= DEC_DEADLINE) {
-      return json(403, { error: 'Οι δηλώσεις για το δείπνο της 19ης Δεκεμβρίου 2026 έκλεισαν στις 16/12/2026, 22:30.' });
+    if (!test && !isOpen(eventById(data.assembly))) {
+      return json(403, { error: 'Οι δηλώσεις για «' + eventById(data.assembly).title + '» έχουν κλείσει.' });
     }
 
     let registrationId;

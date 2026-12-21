@@ -1,13 +1,8 @@
-const EVENT_DETAILS = Object.freeze({
-  dec2026: {
-    title: 'Μεγάλη Συνέλευση 19ης Δεκεμβρίου 2026',
-    dinner: 'το δείπνο της 19ης Δεκ στην Κέρκυρα'
-  },
-  may2027: {
-    title: 'Μεγάλη Συνέλευση 15ης Μαΐου 2027',
-    dinner: 'το δείπνο της 15ης Μαΐου 2027'
-  }
-});
+import { EVENTS, eventById } from './events.mjs';
+
+// Συμβατότητα με το παλιό server.mjs (Render): τίτλοι από τον κατάλογο εκδηλώσεων.
+const EVENT_DETAILS = Object.freeze(Object.fromEntries(EVENTS.map(e => [e.id, { title: e.title, dinner: e.subjectFor }])));
+
 
 const LODGE_NUMBERS = [
   1,2,3,4,5,6,8,9,10,11,12,13,15,16,17,18,19,21,23,24,26,28,29,30,31,32,33,36,
@@ -151,7 +146,9 @@ function sanitizeForm_(form) {
 }
 
 function validateForm_(data) {
-  if (!Object.hasOwn(EVENT_DETAILS, data.assembly)) throw new Error('Παρακαλούμε επιλέξτε Μεγάλη Συνέλευση.');
+  const event = eventById(data.assembly);
+  if (!event) throw new Error('Παρακαλούμε επιλέξτε εκδήλωση.');
+  if (!event.partners) data.partner = 0;
   ['name','surname','salutation','statusType','office','province','lodge','email'].forEach(key => {
     if (!data[key]) throw new Error('Λείπει το υποχρεωτικό πεδίο: ' + key);
   });
@@ -161,16 +158,24 @@ function validateForm_(data) {
 }
 
 export function confirmation(data, { updated = false } = {}) {
-  const event = EVENT_DETAILS[data.assembly];
-  const subject = (updated ? 'Ενημέρωση Εγγραφής ' : 'Επιβεβαίωση Εγγραφής ') + data.salutation + ' ' + data.name + ' ' + data.surname + ' στο ' + event.dinner.replace(/^το /, '');
+  const event = eventById(data.assembly);
+  const dinner = event.kind === 'dinner';
+  const subject = (updated ? 'Ενημέρωση Εγγραφής ' : 'Επιβεβαίωση Εγγραφής ') + data.salutation + ' ' + data.name + ' ' + data.surname + ' στο ' + event.subjectFor.replace(/^το /, '');
+  const details = [
+    [dinner ? 'Μεγάλη Συνέλευση' : 'Εκδήλωση', event.title],
+    ['Ημερομηνία', event.dateLine + (event.time ? ', ώρα ' + event.time : '')],
+    ['Τόπος', event.address || event.place],
+    ['Ένδυση', event.dress],
+    ['Σημειώσεις', event.notes]
+  ].filter(row => row[1]);
   const rows = [
-    ['Μεγάλη Συνέλευση', event.title],
+    ...details,
     ['Ονοματεπώνυμο', data.name + ' ' + data.surname],
     ['Προσφώνηση', data.salutation],
     ['Κατάσταση / Αξίωμα', data.statusType + ' - ' + data.office],
     ['Επαρχία / Περιφέρεια', data.province],
     ['Στοά', data.lodge],
-    ['Συνοδοί στο δείπνο', String(data.partner)],
+    ...(event.partners ? [['Συνοδοί στο δείπνο', String(data.partner)]] : []),
     ['Κινητό', data.mobile],
     ['Email', data.email]
   ];
@@ -189,15 +194,16 @@ export function confirmation(data, { updated = false } = {}) {
     '<h2>Ευχαριστούμε για τη δήλωση συμμετοχής</h2>' +
     '<p>Αγαπητέ ' + escapeHtml_(data.salutation + ' ' + data.name + ' ' + data.surname) + ',</p>' +
     '<p>' + (updated ? 'Τα στοιχεία της εγγραφής σας ενημερώθηκαν. Ισχύουν τα παρακάτω στοιχεία.' : 'Η εγγραφή σας καταχωρίστηκε επιτυχώς.') + '</p>' +
-    '<div style="margin:18px 0;padding:14px;border:2px solid #a32626;background:#fff0e8;color:#861c1c;font-weight:bold">' +
-    'ΠΡΟΣΟΧΗ: Η ΔΗΛΩΣΗ ΣΥΜΜΕΤΟΧΗΣ ΑΦΟΡΑ ΤΟ ΔΕΙΠΝΟ ΚΑΙ ΟΧΙ ΤΗ ΜΕΓΑΛΗ ΣΥΝΕΛΕΥΣΗ.</div>' +
+    (dinner ? '<div style="margin:18px 0;padding:14px;border:2px solid #a32626;background:#fff0e8;color:#861c1c;font-weight:bold">' +
+    'ΠΡΟΣΟΧΗ: Η ΔΗΛΩΣΗ ΣΥΜΜΕΤΟΧΗΣ ΑΦΟΡΑ ΤΟ ΔΕΙΠΝΟ ΚΑΙ ΟΧΙ ΤΗ ΜΕΓΑΛΗ ΣΥΝΕΛΕΥΣΗ.</div>' : '') +
     '<table style="width:100%;border-collapse:collapse">' + tableRows + '</table>' +
     '<p style="margin-top:25px">Για τη Διοργάνωση<br>Ο Μέγας Γραμματεύς<br><strong>Πσεβ. Αδ. Δημήτριος Σκιαδόπουλος</strong></p>' +
     '</div></div>';
 
   const plain = 'Αγαπητέ ' + data.salutation + ' ' + data.name + ' ' + data.surname + ',\n\n' +
-    (updated ? 'Τα στοιχεία της εγγραφής σας για ' + event.dinner + ' ενημερώθηκαν.\n\n' : 'Η εγγραφή σας καταχωρίστηκε επιτυχώς για ' + event.dinner + '.\n\n') +
-    'ΠΡΟΣΟΧΗ: Η ΔΗΛΩΣΗ ΣΥΜΜΕΤΟΧΗΣ ΑΦΟΡΑ ΤΟ ΔΕΙΠΝΟ ΚΑΙ ΟΧΙ ΤΗ ΜΕΓΑΛΗ ΣΥΝΕΛΕΥΣΗ.\n\n' +
+    (updated ? 'Τα στοιχεία της εγγραφής σας για ' + event.subjectFor + ' ενημερώθηκαν.\n\n' : 'Η εγγραφή σας καταχωρίστηκε επιτυχώς για ' + event.subjectFor + '.\n\n') +
+    details.map(row => row[0] + ': ' + row[1]).join('\n') + '\n\n' +
+    (dinner ? 'ΠΡΟΣΟΧΗ: Η ΔΗΛΩΣΗ ΣΥΜΜΕΤΟΧΗΣ ΑΦΟΡΑ ΤΟ ΔΕΙΠΝΟ ΚΑΙ ΟΧΙ ΤΗ ΜΕΓΑΛΗ ΣΥΝΕΛΕΥΣΗ.\n\n' : '') +
     'Για τη Διοργάνωση\nΟ Μέγας Γραμματεύς\nΠσεβ. Αδ. Δημήτριος Σκιαδόπουλος';
 
   return {to:data.email,subject,text:plain,html};

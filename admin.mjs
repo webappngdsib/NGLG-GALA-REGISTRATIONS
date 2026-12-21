@@ -5,6 +5,7 @@ import { gmailConfigured } from './gmail.mjs';
 import { deliverConfirmation, confirmationStates } from './confirm-mail.mjs';
 import { provinceReport } from './province-report.mjs';
 import { importOldForm, importPage } from './import-old.mjs';
+import { EVENTS, EVENT_IDS, EVENT_SQL_LIST } from './events.mjs';
 
 // Private management page for registrations. Access uses the same secret as
 // /export (EXPORT_ACCESS_KEY). After sign-in a signed, HttpOnly cookie keeps
@@ -16,7 +17,7 @@ const SESSION_SECONDS = 8 * 60 * 60;
 // that entered the key once keeps access to it for a year (until the key changes).
 const REPORT_COOKIE = '__Host-nglg_report';
 const REPORT_SECONDS = 365 * 24 * 60 * 60;
-const ASSEMBLIES = ['dec2026', 'may2027'];
+const ASSEMBLIES = EVENT_IDS;
 const TRACKED_FIELDS = ['assembly', 'name', 'surname', 'salutation', 'statusType', 'office', 'province', 'lodge', 'partner', 'mobile', 'email'];
 const encoder = new TextEncoder();
 
@@ -161,7 +162,7 @@ async function api(request, env, path) {
     let lastId = 0;
     for (;;) {
       const { results } = await env.DB.prepare(
-        "SELECT id, assembly, mobile, created, payload FROM registrations WHERE id > ? AND assembly IN ('dec2026', 'may2027') ORDER BY id LIMIT 500"
+        `SELECT id, assembly, mobile, created, payload FROM registrations WHERE id > ? AND assembly IN (${EVENT_SQL_LIST}) ORDER BY id LIMIT 500`
       ).bind(lastId).all();
       rows.push(...results.map(rowView));
       if (results.length < 500) break;
@@ -203,7 +204,7 @@ async function api(request, env, path) {
   if (!match) return json(404, { error: 'Δεν βρέθηκε.' });
   const id = Number(match[1]);
   const existing = await env.DB.prepare(
-    "SELECT id, payload FROM registrations WHERE id = ? AND assembly IN ('dec2026', 'may2027')"
+    `SELECT id, payload FROM registrations WHERE id = ? AND assembly IN (${EVENT_SQL_LIST})`
   ).bind(id).first();
   if (!existing) return json(404, { error: 'Η εγγραφή δεν υπάρχει πλέον. Ανανεώστε τη λίστα.' });
 
@@ -352,7 +353,8 @@ const SALUTATIONS = ['Σεβασμιότατε', 'Πανσεβάσμιε', 'Λί
 const embed = value => JSON.stringify(value).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
 
 function appPage(scriptNonce) {
-  const config = { lodges: catalog.lodges, offices: OFFICES, provinces: PROVINCES, salutations: SALUTATIONS, assemblies: ASSEMBLIES };
+  const config = { lodges: catalog.lodges, offices: OFFICES, provinces: PROVINCES, salutations: SALUTATIONS, assemblies: ASSEMBLIES,
+    titles: Object.fromEntries(EVENTS.map(event => [event.id, event.short])) };
   return `<!doctype html><html lang="el"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Διαχείριση εγγραφών</title>
 <style>
@@ -439,8 +441,8 @@ placeholder="Βρες Αδελφό: επώνυμο, όνομα ή κινητό (
 </main>
 <dialog id="dialog"><form id="form" novalidate>
 <h2 id="form-title">Νέα εγγραφή</h2>
-<label class="field full">Μεγάλη Συνέλευση<select name="assembly" required>
-<option value="dec2026">Μεγάλη Συνέλευση 19ης Δεκεμβρίου 2026</option><option value="may2027">Μεγάλη Συνέλευση 15ης Μαΐου 2027</option></select></label>
+<label class="field full">Εκδήλωση<select name="assembly" required>
+${EVENTS.map(event => `<option value="${event.id}">${escapeHtml(event.title + ' — ' + event.dateLine)}</option>`).join('')}</select></label>
 <label class="field">Όνομα<input name="name" required maxlength="120"></label>
 <label class="field">Επώνυμο<input name="surname" required maxlength="120"></label>
 <label class="field">Προσφώνηση<select name="salutation" required></select></label>
@@ -458,7 +460,7 @@ placeholder="Βρες Αδελφό: επώνυμο, όνομα ή κινητό (
 <div id="toast" role="status"></div>
 <script nonce="${scriptNonce}">
 const CONFIG = ${embed(config)};
-const TITLES = { dec2026: 'DEC 2026', may2027: 'MAY 2027' };
+const TITLES = CONFIG.titles;
 const COLUMNS = [
   ['created', 'Ημερομηνία'], ['surname', 'Ονοματεπώνυμο'], ['salutation', 'Προσφώνηση'], ['office', 'Αξίωμα'],
   ['province', 'Επαρχία'], ['lodge', 'Στοά'], ['partner', 'Συνοδοί'], ['mobile', 'Κινητό'], ['email', 'Email']

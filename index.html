@@ -54,6 +54,10 @@
     .assembly-picker { width:min(640px,100%); margin:17px auto 11px; padding:14px 16px 16px; border:1px solid #d0aa4f88;
       border-radius:12px; background:#02152d88; box-shadow:inset 0 0 0 1px #ffffff0d,0 7px 20px #0005; }
     .assembly-picker label { justify-content:center; margin:0 0 9px; color:var(--gold-light); font-size:12px; }
+    [hidden] { display:none !important; }
+    .event-info { display:grid; grid-template-columns:auto minmax(0,1fr); gap:3px 12px; width:min(520px,100%); margin:10px auto 0; padding:10px 14px;
+      border:1px solid #d0aa4f66; border-radius:10px; background:#0b1d35cc; color:#fff; font-size:13px; text-align:left; }
+    .event-info dt { color:var(--gold-light); font-weight:700; } .event-info dd { margin:0; }
     .assembly-picker select { background:#0b1d35; color:#fff; border-color:var(--gold); font-weight:700; color-scheme:dark; }
     @keyframes portraitApproach {
       0% { transform:perspective(900px) translateZ(-28px) scale(.965); box-shadow:0 10px 24px #0009,0 0 0 4px #ffffff12; }
@@ -136,12 +140,13 @@
       <h2>Σεβτ. Αδ. Ιωάννης Μπενετάτος — Μέγας Διδάσκαλος</h2>
       <img class="grand-master-photo" src="./public/assets/grand-master.jpg" alt="Σεβτ. Αδ. Ιωάννης Μπενετάτος — Μέγας Διδάσκαλος">
       <div class="assembly-picker">
-        <label for="assembly" data-icon="◆">ΕΠΕΛΕΞΕ ΜΕΓΑΛΗ ΣΥΝΕΛΕΥΣΗ</label>
+        <label for="assembly" data-icon="◆">ΕΠΕΛΕΞΕ ΕΚΔΗΛΩΣΗ</label>
         <select id="assembly" name="assembly" form="myForm" required>
-          <option value="may2027" selected>Μεγάλη Συνέλευση 15ης Μαΐου 2027</option>
+          <option value="" selected disabled>-- Φόρτωση εκδηλώσεων… --</option>
         </select>
       </div>
-      <p class="event-line">Δήλωση Συμμετοχής στο Δείπνο, ώρα 20:30<br><span id="event-date">Επιλέξτε Μεγάλη Συνέλευση</span></p>
+      <p class="event-line" id="event-line">Επιλέξτε εκδήλωση</p>
+      <dl class="event-info" id="event-info" hidden></dl>
       <a class="website" href="https://www.nglgreece.org" target="_blank" rel="noopener">www.nglgreece.org</a>
     </header>
     <form id="myForm">
@@ -166,7 +171,7 @@
         <option value="ΣΤΟΑ ΚΕΝΤΡΟΥ">ΣΤΟΑ ΚΕΝΤΡΟΥ</option>
       </select>
       <label for="lodge" data-icon="△">Στοά</label><select id="lodge" name="lodge" required><option value="">-- Πρώτα επιλέξτε Επαρχία --</option></select>
-      <label for="partner" data-icon="♙">Αριθμός συνοδών στο δείπνο</label><input id="partner" type="number" name="partner" min="0" max="5" step="1" value="0" required>
+      <label for="partner" id="partner-label" data-icon="♙">Αριθμός συνοδών στο δείπνο</label><input id="partner" type="number" name="partner" min="0" max="5" step="1" value="0" required>
       <label for="mobile" data-icon="☎">Κινητό τηλέφωνο</label><input id="mobile" type="tel" name="mobile" inputmode="tel" placeholder="6951087654" required>
       <label for="email" data-icon="✉">Email δηλωμένο στη Στοά σας</label><input id="email" type="email" name="email" placeholder="name@example.com" required>
       <button type="submit" id="submitBtn" disabled>ΕΓΓΡΑΦΗ</button><div id="message" class="message" role="status"></div>
@@ -246,14 +251,33 @@
       if (!response.ok) throw new Error(payload.error || 'Η υποβολή απέτυχε. Δοκιμάστε ξανά.');
       return payload;
     }
-    const assemblyConfigs = {
-      may2027: {
-        title:'Μεγάλη Συνέλευση 15ης Μαΐου 2027',
-        dateLine:'Σάββατο 15η Μαΐου 2027'
-      }
-    };
+    // Οι εκδηλώσεις έρχονται από το public/events.json (ίδιο αρχείο με τον Worker).
+    // ?event=<κωδικός> στη διεύθυνση προεπιλέγει μία εκδήλωση (σύνδεσμος ανά εκδήλωση).
+    let assemblyConfigs = {};
+    const isOpenEvent = event => event.open && (!event.closes || Date.now() < Date.parse(event.closes));
+    async function loadEvents() {
+      const response = await fetch('./public/events.json', { cache:'no-store' });
+      if (!response.ok) throw new Error();
+      const open = (await response.json()).filter(isOpenEvent);
+      assemblyConfigs = Object.fromEntries(open.map(event => [event.id, event]));
+      const wanted = new URLSearchParams(location.search).get('event');
+      const select = byId('assembly');
+      select.innerHTML = '';
+      const only = open.length === 1 ? open[0].id : (assemblyConfigs[wanted] ? wanted : '');
+      if (!only) select.add(new Option(open.length ? '-- ΕΠΕΛΕΞΕ ΕΚΔΗΛΩΣΗ --' : 'Δεν υπάρχουν ανοιχτές εκδηλώσεις', '', true, true));
+      select.options[0] && (select.options[0].disabled = true);
+      for (const event of open) select.add(new Option(event.title + ' — ' + event.dateLine, event.id, event.id === only, event.id === only));
+      updateAssembly();
+      return open.length > 0;
+    }
     const byId=id=>document.getElementById(id);
     async function initializeForm() {
+      try {
+        if (!await loadEvents()) { showMessage('Δεν υπάρχουν ανοιχτές δηλώσεις συμμετοχής αυτή τη στιγμή.','error'); return; }
+      } catch {
+        showMessage('Οι εκδηλώσεις δεν φορτώθηκαν. Ανανεώστε τη σελίδα.','error');
+        return;
+      }
       try {
         const response = await fetch('./public/catalog.json');
         if (!response.ok) throw new Error();
@@ -307,7 +331,13 @@
     function updateAssembly() {
       const select=byId('assembly');
       const config=assemblyConfigs[select.value];
-      byId('event-date').textContent=config?config.dateLine:'Επιλέξτε Μεγάλη Συνέλευση';
+      byId('event-line').textContent=config?config.subtitle:'Επιλέξτε εκδήλωση';
+      const info=config?[['Ημερομηνία',config.dateLine],['Ώρα',config.time],['Τόπος',config.address||config.place],['Ένδυση',config.dress],['Σημειώσεις',config.notes]].filter(row=>row[1]):[];
+      byId('event-info').innerHTML=info.map(row=>'<dt>'+escapeHtml(row[0])+'</dt><dd>'+escapeHtml(row[1])+'</dd>').join('');
+      byId('event-info').hidden=!info.length;
+      const partners=!config||config.partners;
+      byId('partner-label').hidden=!partners; byId('partner').hidden=!partners;
+      if (!partners) byId('partner').value='0';
       markCompleted(select);
     }
     function markCompleted(element) {
@@ -360,8 +390,9 @@
     function showConfirmation(data) {
       byId('confirmation-greeting').textContent='Αγαπητέ '+data.salutation+' '+data.name+' '+data.surname+',';
       const assembly=assemblyConfigs[data.assembly]||{title:data.assembly||''};
-      const rows=[['Μεγάλη Συνέλευση',assembly.title],['Αξίωμα',data.statusType+' — '+data.office],['Επαρχία',data.province],['Στοά',data.lodge],
-        ['Συνοδοί στο δείπνο',data.partner],['Κινητό',data.mobile],['Email',data.email]];
+      const rows=[[assembly.kind==='dinner'?'Μεγάλη Συνέλευση':'Εκδήλωση',assembly.title],['Ημερομηνία',[assembly.dateLine,assembly.time].filter(Boolean).join(', ώρα ')],['Τόπος',assembly.address||assembly.place],
+        ['Αξίωμα',data.statusType+' — '+data.office],['Επαρχία',data.province],['Στοά',data.lodge],
+        ...(assembly.partners===false?[]:[['Συνοδοί στο δείπνο',data.partner]]),['Κινητό',data.mobile],['Email',data.email]].filter(row=>row[1]!==''&&row[1]!=null);
       byId('confirmation-details').innerHTML=rows.map(row=>'<dt>'+escapeHtml(row[0])+'</dt><dd>'+escapeHtml(row[1])+'</dd>').join('');
       byId('confirmation').classList.add('open');
     }

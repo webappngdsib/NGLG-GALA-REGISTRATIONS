@@ -3,7 +3,9 @@ import catalog from './public/catalog.json' with { type: 'json' };
 // Printable report of one province's dinner registrations: province total,
 // a subtotal per lodge and every Brother with the people he brings.
 
-const TITLES = { dec2026: 'Μεγάλη Συνέλευση 19ης Δεκεμβρίου 2026', may2027: 'Μεγάλη Συνέλευση 15ης Μαΐου 2027' };
+import { EVENTS } from './events.mjs';
+
+const TITLES = Object.fromEntries(EVENTS.map(event => [event.id, event.title]));
 const PROVINCES = [
   ['ΙΟΝΙΩΝ ΝΗΣΩΝ', 'Ιονίων Νήσων'], ['ΑΘΗΝΩΝ', 'Αθηνών'], ['ΠΕΙΡΑΙΩΣ & ΑΙΓΑΙΟΥ', 'Πειραιώς & Αιγαίου'],
   ['ΔΥΤΙΚΗΣ ΕΛΛΑΔΟΣ', 'Δυτικής Ελλάδος'], ['ΚΕΝΤΡΙΚΗΣ & ΒΟΡΕΙΟΥ ΕΛΛΑΔΟΣ', 'Κεντρικής & Βορείου Ελλάδος'],
