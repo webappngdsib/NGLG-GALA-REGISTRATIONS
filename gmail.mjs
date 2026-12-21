@@ -39,6 +39,8 @@ export async function sendGmail(env, mail) {
     'From: ' + encodedHeader('Εθνική Μεγάλη Στοά της Ελλάδος') + ' <' + sender + '>',
     'To: ' + addresses(mail.to),
     ...(mail.bcc?.length ? ['Bcc: ' + addresses(mail.bcc)] : []),
+    // Οι απαντήσεις των Αδελφών πηγαίνουν πάντα στο info@ (REPLY_TO στο wrangler.jsonc).
+    'Reply-To: ' + addresses(env.REPLY_TO || sender),
     'Subject: ' + encodedHeader(mail.subject),
     'MIME-Version: 1.0',
     'Content-Type: text/html; charset=UTF-8',

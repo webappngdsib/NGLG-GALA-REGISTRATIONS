@@ -171,7 +171,13 @@ node server.mjs export may2027 > may2027.csv
 δεν υπάρχει ένδειξη — η επανάληψη γίνεται με ✏️ και «Αποστολή email επιβεβαίωσης»).
 
 **Αντίγραφο:** κάθε email επιβεβαίωσης/ενημέρωσης πηγαίνει και ως Bcc στο
-`CONFIRM_BCC` (`grand.chancellor@nglgreece.gr`, στο `wrangler.jsonc`).
+`CONFIRM_BCC` (από 21/12/2026: `info@nglgreece.gr`, στο `wrangler.jsonc`). Κάθε email έχει
+`Reply-To: info@nglgreece.gr` (`REPLY_TO`), ώστε όλες οι απαντήσεις να φτάνουν στο info@.
+
+**Αντίγραφο ασφαλείας βάσης (`/backup`):** με κεφαλίδα `Authorization: Bearer <BACKUP_KEY>` επιστρέφει
+όλους τους πίνακες της D1 σε JSON. Το `BACKUP_KEY` (Secret, ≥ 32 χαρακτήρες) ορίζεται στον Worker και, ίδιο,
+στο ιδιωτικό `nglg-grammateia-data` (Settings → Secrets → Actions), όπου η ροή `gala-backup` το αποθηκεύει κάθε νύχτα
+στο `backups/gala/`. Χωρίς `BACKUP_KEY` η διεύθυνση είναι κλειστή.
 
 **Πρωινή ενημέρωση: σταματημένη** από 16/12/2026. Ξαναρχίζει μόνο αν οριστεί η
 μεταβλητή `DAILY_REPORT_ENABLED=true` στον Worker.

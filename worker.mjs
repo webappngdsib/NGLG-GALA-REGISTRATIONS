@@ -7,6 +7,7 @@ import { dinnerSeating } from './seating.mjs';
 import { gmailConfigured, sendGmail } from './gmail.mjs';
 import { deliverConfirmation, retryFailedConfirmations } from './confirm-mail.mjs';
 import { EVENTS, EVENT_SQL_LIST, eventById, isOpen } from './events.mjs';
+import { backupDatabase } from './backup.mjs';
 
 // Each event in public/events.json has its own open flag and closing time
 // ("closes", UTC). The private /admin page can still add entries after that.
@@ -66,6 +67,7 @@ export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
     if (pathname === '/export') return exportRegistrations(request, env);
+    if (pathname === '/backup') return backupDatabase(request, env);
     if (pathname === '/admin' || pathname.startsWith('/admin/')) return handleAdmin(request, env);
     if (pathname === '/api/dinner-names') return dinnerNames(request, env);
     if (pathname === '/api/dinner-seating') return dinnerSeating(request, env);
